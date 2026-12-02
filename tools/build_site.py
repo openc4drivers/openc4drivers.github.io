@@ -253,6 +253,7 @@ def main():
                                           [x for x in family if x["id"] != d["id"]]),
                     siblings=[rows_by_id[i] for i in r["drivers"] if i in rows_by_id and i not in in_family],
                     requires=[drivers.get(i) or {"id": i, "missing": True} for i in d.get("requires", [])],
+                    same_filename=[drivers[i] for i in d.get("same_filename", []) if i in drivers],
                     notes={v["tag"]: Markup(v["notes_html"]) for v in d["versions"]})
 
     for r in repos.values():

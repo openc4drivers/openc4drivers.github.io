@@ -116,6 +116,50 @@ def _text(el, tag):
     return found.text.strip() if found is not None and found.text else None
 
 
+def _icon_path(ref: str, names: dict) -> str | None:
+    """Resolve an icon reference from driver.xml to a file in the archive. References come as
+    'controller://driver/x/icons/a.png', 'icons/a.png' or 'a.gif', relative to the root or www/."""
+    ref = re.sub(r"^controller://driver/[^/]+/", "", (ref or "").strip())
+    ref = _safe_name(ref) if ref else None
+    if not ref:
+        return None
+    stem, ext = posixpath.splitext(ref)
+    images = (".png", ".gif", ".jpg", ".jpeg")
+    for c in [ref] + ([stem + ".png"] if ext.lower() != ".png" else []):
+        for n in (c, "www/" + c):
+            if n in names and posixpath.splitext(n)[1].lower() in images:
+                return n
+        hits = sorted((n for n in names if n.endswith("/" + c)), key=len)
+        if hits and posixpath.splitext(hits[0])[1].lower() in images:
+            return hits[0]
+    return None
+
+
+def pick_icon(root, names: dict) -> str | None:
+    """The icon driver.xml names: the first <Icon> set (largest size), then <large>/<small>,
+    then a standard device icon; never an arbitrary image from the icons folder."""
+    for parent in root.iter():
+        icons = [c for c in parent if c.tag.lower() == "icon"]
+        found = [(int(c.get("height") or 0), _icon_path(c.text, names)) for c in icons]
+        found = [f for f in found if f[1]]
+        if found:
+            return max(found)[1]
+    for tag in ("large", "small"):
+        for el in root.iter(tag):
+            hit = _icon_path(el.text, names)
+            if hit:
+                return hit
+    for p in root.iter("proxy"):
+        for attr in ("large_image", "small_image"):
+            hit = _icon_path(p.get(attr), names)
+            if hit:
+                return hit
+    for n in ("www/icons/device_lg.png", "www/icons/device_sm.png"):
+        if n in names:
+            return n
+    return None
+
+
 def inspect_c4z(path: Path, out_dir: Path) -> dict:
     """Parse driver.xml; extract icon and bundled docs into out_dir."""
     issues: list[str] = []
@@ -178,10 +222,8 @@ def inspect_c4z(path: Path, out_dir: Path) -> dict:
     if encrypted:
         issues.append("driver is encrypted")
 
-    # icon: biggest PNG under an icons dir
-    icons = [n for n in names if "icon" in n.lower() and n.lower().endswith(".png")]
-    if icons:
-        best = max(icons, key=lambda n: names[n].file_size)
+    best = pick_icon(root, names)
+    if best:
         (out_dir / "icon.png").write_bytes(z.read(names[best]))
         meta["icon"] = "icon.png"
         meta["icon_source"] = "c4z"
@@ -393,12 +435,9 @@ def sync(only: set[str] | None) -> None:
                 rule = match_rule(e, a["name"])
                 if rule is None:
                     continue
-                did = a["name"][:-4]
-                if did in drivers and drivers[did]["repo"] != full:
-                    problems.append(f"{full}: {a['name']} already listed by {drivers[did]['repo']}")
-                    continue
-                d = drivers.setdefault(did, {
-                    "id": did, "filename": a["name"], "repo": full, "owner": owner,
+                # the same file name can come from several repos; ids are settled after collection
+                d = drivers.setdefault((full, a["name"]), {
+                    "id": None, "filename": a["name"], "repo": full, "owner": owner,
                     "categories": e.get("categories", []),
                     "works_with": rule.get("works_with", []),
                     "requires": rule.get("requires", e.get("requires", [])),
@@ -413,6 +452,10 @@ def sync(only: set[str] | None) -> None:
                     "sha256": (a.get("digest") or "").removeprefix("sha256:") or None,
                     "downloads": a.get("download_count", 0),
                     "release_url": rel["html_url"],
+                    # everything else attached to the release (bundle zips, manuals)
+                    "extras": [{"name": x["name"], "url": x["browser_download_url"], "size": x["size"]}
+                               for x in rel["assets"] if not x["name"].lower().endswith(".c4z")
+                               and x["name"].lower().rsplit(".", 1)[-1] in ("zip", "pdf", "txt", "md")],
                 })
                 if len(d["versions"]) == 1:
                     jobs.append(d)
@@ -461,6 +504,21 @@ def sync(only: set[str] | None) -> None:
                     {"name": p["name"], "href": p["browser_download_url"], "kind": "PDF"})
         return d
 
+    # Director tells drivers apart by file name. When two repos ship the same name, the one
+    # published first keeps the plain id and the others get "<owner>--<name>".
+    by_file: dict[str, list[dict]] = {}
+    for d in drivers.values():
+        by_file.setdefault(d["filename"], []).append(d)
+    for same in by_file.values():
+        same.sort(key=lambda x: x["versions"][-1]["published"] or "")
+        for k, d in enumerate(same):
+            stem = d["filename"][:-4]
+            d["id"] = stem if k == 0 else f"{d['owner']}--{stem}"
+    for same in by_file.values():
+        for d in same:
+            d["same_filename"] = [x["id"] for x in same if x is not d]
+    drivers = {d["id"]: d for d in drivers.values()}
+
     with ThreadPoolExecutor(8) as pool:
         for d in pool.map(inspect, jobs):
             print(f"  ✓ {d['repo']}  {d['filename']}  v{d.get('version')}", file=sys.stderr)
@@ -478,10 +536,15 @@ def sync(only: set[str] | None) -> None:
 
     for d in drivers.values():
         repos[d["repo"]]["drivers"].append(d["id"])
-        # resolve dependency names (ids or driver names)
+        # resolve dependency names: a file stem in the same repo, then any id, then a driver name
         by_name = {x.get("name"): x["id"] for x in drivers.values()}
-        d["requires"] = [r if r in drivers else by_name.get(r, r) for r in d["requires"]]
-        d["works_with"] = [r if r in drivers else by_name.get(r, r) for r in d["works_with"]]
+        own = {x["filename"][:-4]: x["id"] for x in drivers.values() if x["repo"] == d["repo"]}
+
+        def resolve(ref):
+            return own.get(ref) or (ref if ref in drivers else by_name.get(ref, ref))
+
+        d["requires"] = [resolve(r) for r in d["requires"]]
+        d["works_with"] = [resolve(r) for r in d["works_with"]]
     for full, r in repos.items():
         if r["readme"] is not None:
             slug = full.replace("/", "__")

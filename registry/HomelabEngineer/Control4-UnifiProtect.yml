@@ -12,3 +12,5 @@ drivers:
     works_with: [unifi_protect]
   - asset: unifi_protect_smoke_co.c4z
     works_with: [unifi_protect]
+  - asset: unifi_protect_camera.c4z
+    works_with: [unifi_protect]

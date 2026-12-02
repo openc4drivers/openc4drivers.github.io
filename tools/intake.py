@@ -168,8 +168,9 @@ def check_repo(full: str, entry: dict, report: Report, tag: str | None = None,
                 continue
             owner_of = taken.get(a["name"])
             if owner_of and owner_of != full:
-                report.add(FAIL, f"`{a['name']}` is already listed by {owner_of}. Director tells drivers "
-                                 f"apart by file name, so rename yours.")
+                report.add(WARN, f"`{a['name']}` has the same file name as a driver from {owner_of}. Both are "
+                                 f"listed, but Control4 tells drivers apart by file name, so installing one "
+                                 f"replaces the other. Renaming yours avoids that.")
             path = Path(tmp) / a["name"]
             try:
                 sync.download(a["browser_download_url"], path,

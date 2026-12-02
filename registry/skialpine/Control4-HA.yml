@@ -1,0 +1,9 @@
+repo: skialpine/Control4-HA
+categories: [home-assistant, integration]
+logo: logos/home-assistant.png
+drivers:
+  - asset: HA.Coordinator.c4z
+  - asset: HA.Light.c4z
+    works_with: [HA.Coordinator]
+  - asset: Control4.HA.Switch.c4z
+    works_with: [HA.Coordinator]

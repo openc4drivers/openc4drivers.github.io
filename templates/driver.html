@@ -19,7 +19,7 @@
       <h1>{{ name }}</h1>
       <p class="driver-sub">
         {% if d.manufacturer %}{{ d.manufacturer }}{% if d.model and d.model != name %} {{ d.model }}{% endif %}, {% endif %}by
-        <a href="{{ url('authors/' ~ d.owner ~ '/') }}">{{ d.creator or d.owner }}</a>
+        <a href="{{ url('authors/' ~ d.owner ~ '/') }}">{{ owner.name or d.owner }}</a>
       </p>
       <p class="tags">
         {% for c in d.categories %}<a class="chip small" href="{{ url('categories/' ~ c ~ '/') }}" style="--wire: {{ wire(c) }}"><span class="swatch"></span>{{ c|cat_name }}</a>{% endfor %}
@@ -113,6 +113,7 @@
         <dl class="facts">
           <dt>File</dt><dd><code>{{ d.filename }}</code></dd>
           <dt>Driver version</dt><dd>{{ d.version if d.version is not none else '–' }} <span class="hint">(the <code>&lt;version&gt;</code> in driver.xml; Composer offers an update when it goes up)</span></dd>
+          {% if d.creator %}<dt>Creator</dt><dd>{{ d.creator }} <span class="hint">(as written in driver.xml)</span></dd>{% endif %}
           <dt>Control</dt><dd><code>{{ d.control or '–' }}</code></dd>
           {% if d.driver_type %}<dt>Driver type</dt><dd><code>{{ d.driver_type }}</code></dd>{% endif %}
           <dt>Proxies</dt><dd>{% for p in d.proxies %}<code class="proxy">{{ p }}</code> {% else %}None{% endfor %}</dd>
@@ -129,6 +130,11 @@
       <div class="get">
         <a class="btn-primary" href="{{ latest.url }}">Download {{ d.filename }}</a>
         <p class="get-meta">{{ latest.tag }}, {{ latest.size|size }}, released {{ latest.published|date }}</p>
+        {% if latest.extras %}
+        <ul class="extras">
+          {% for x in latest.extras %}<li><a href="{{ x.url }}">{{ x.name }}</a> <span class="hint">{{ x.size|size }}</span></li>{% endfor %}
+        </ul>
+        {% endif %}
         {% if latest.sha256 %}
         <div class="sha">
           <span class="sha-label">SHA-256</span>
@@ -138,6 +144,13 @@
         {% endif %}
       </div>
 
+      {% if same_filename %}
+      <div class="side-block">
+        <h2>Same file name</h2>
+        <p class="side-note">Also published as <code>{{ d.filename }}</code>; installing one replaces the other.</p>
+        <ul class="links">{% for x in same_filename %}<li><a href="{{ url('drivers/' ~ x.id ~ '/') }}">{{ x.name or x.id }}</a> <span class="hint">by {{ x.owner }}</span></li>{% endfor %}</ul>
+      </div>
+      {% endif %}
       {% if requires %}
       <div class="side-block">
         <h2>Requires</h2>

@@ -30,10 +30,3 @@ body:
     attributes:
       label: Logo (optional)
       description: An https link to a PNG, JPEG or WebP. Used for drivers whose .c4z has no icon.
-  - type: checkboxes
-    id: confirm
-    attributes:
-      label: Confirm
-      options:
-        - label: I wrote these drivers, or the author agrees to the listing.
-          required: true
