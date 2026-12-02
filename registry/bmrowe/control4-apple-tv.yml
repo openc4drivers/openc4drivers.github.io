@@ -1,0 +1,5 @@
+repo: bmrowe/control4-apple-tv
+categories: [av]
+channels: { dev: "-dev$" }
+drivers:
+  - asset: control4_apple_tv.c4z   # appleTV.c4z in the same release is the same driver

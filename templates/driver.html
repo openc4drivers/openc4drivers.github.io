@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, badges, driver_list %}
+{% set latest = d.versions[0] %}
+{% set name = d.name or d.id %}
+{% block title %}{{ name }} – {% endblock %}
+{% block description %}{{ name }}: open-source Control4 driver by {{ d.owner }}. {{ repo.description or '' }}{% endblock %}
+{% block main %}
+<div class="driver-band" style="--wire: {{ wire(d.categories[0] if d.categories else '') }}"></div>
+<div class="wrap">
+  <nav class="crumbs" aria-label="Breadcrumb">
+    <a href="{{ url('authors/' ~ d.owner ~ '/') }}">{{ d.owner }}</a> /
+    <a href="{{ url('repos/' ~ d.repo ~ '/') }}">{{ repo.name }}</a> /
+    <span>{{ d.filename }}</span>
+  </nav>
+
+  <header class="driver-head">
+    {{ icon(me, url, 'lg') }}
+    <div class="driver-title">
+      <h1>{{ name }}</h1>
+      <p class="driver-sub">
+        {% if d.manufacturer %}{{ d.manufacturer }}{% if d.model and d.model != name %} {{ d.model }}{% endif %}, {% endif %}by
+        <a href="{{ url('authors/' ~ d.owner ~ '/') }}">{{ d.creator or d.owner }}</a>
+      </p>
+      <p class="tags">
+        {% for c in d.categories %}<a class="chip small" href="{{ url('categories/' ~ c ~ '/') }}" style="--wire: {{ wire(c) }}"><span class="swatch"></span>{{ c|cat_name }}</a>{% endfor %}
+        {% for p in d.proxies %}<a class="proxy" href="{{ url('proxies/' ~ p ~ '/') }}">{{ p }}</a>{% endfor %}
+        {{ badges({'channel': latest.channel}) }}
+      </p>
+    </div>
+  </header>
+
+  {% if family_root %}
+  <p class="part-of"><a href="{{ url('drivers/' ~ family_root.id ~ '/') }}">{{ icon(family_root, url) }}<span>Part of <strong>{{ family_root.name }}</strong>{% if family_root.repo != d.repo %} by {{ family_root.owner }}{% endif %}</span></a></p>
+  {% endif %}
+  {% if d.retired %}
+  <p class="notice">This file is no longer in {{ repo.name }}'s newest release. It was renamed or dropped; see <a href="{{ url('repos/' ~ d.repo ~ '/') }}">the repository's current drivers</a>.</p>
+  {% endif %}
+
+  <div class="driver-grid">
+    <div class="driver-main">
+      {% if not family_root and family_parts %}
+      <section id="family" class="family-block" aria-labelledby="family-title">
+        <h2 id="family-title">Add-on drivers for {{ name }} <span class="n">{{ family|length }}</span></h2>
+        <ul class="family-grid">
+        {% for p in family_parts %}
+          <li>
+            {% if p.n == 1 %}
+            <a class="part-card" href="{{ url('drivers/' ~ p.id ~ '/') }}">{{ icon(p.members[0], url) }}<span><strong>{{ p.name }}</strong>{% if p.members[0].proxies %}<span class="hint">{{ p.members[0].proxies|join(', ') }}</span>{% endif %}</span></a>
+            {% else %}
+            <div class="part-card variants">{{ icon(p.members[0], url) }}<span><strong>{{ p.name }}</strong>
+              <span class="variant-links">{% for m in p.members %}<a href="{{ url('drivers/' ~ m.id ~ '/') }}">{{ m.short | replace(p.name, '') | trim | replace('(', '') | replace(')', '') }}</a>{% endfor %}</span></span></div>
+            {% endif %}
+          </li>
+        {% endfor %}
+        </ul>
+      </section>
+      {% endif %}
+      <nav class="tabs" role="tablist" aria-label="Driver information">
+        <a role="tab" href="#readme" data-tab="readme">README</a>
+        <a role="tab" href="#docs" data-tab="docs">Driver docs</a>
+        <a role="tab" href="#versions" data-tab="versions">Versions <span class="n">{{ d.versions|length }}</span></a>
+        <a role="tab" href="#details" data-tab="details">Details</a>
+      </nav>
+
+      <section id="readme" class="tab-panel" role="tabpanel" aria-label="README">
+        {% if repo.readme_html %}
+        <div class="prose readme">{{ repo.readme_html }}</div>
+        <p class="source-note">README from <a href="{{ repo.url }}/blob/{{ repo.latest_tag }}/README.md">{{ repo.repo }} at {{ repo.latest_tag }}</a>.</p>
+        {% else %}
+        <p class="empty-panel">{{ repo.repo }} has no README yet. The <a href="{{ repo.url }}">repository</a> and the <a href="#docs">driver docs</a> may have more.</p>
+        {% endif %}
+      </section>
+
+      <section id="docs" class="tab-panel" role="tabpanel" aria-label="Driver docs">
+        {% if doc.files %}
+        <ul class="doc-files">
+          {% for f in doc.files %}<li><a href="{{ f.href if f.href.startswith('http') else url('drivers/' ~ d.id ~ '/' ~ f.href) }}"><span class="kind">{{ f.kind }}</span>{{ f.name }}</a></li>{% endfor %}
+        </ul>
+        {% endif %}
+        {% if doc_html %}
+        <div class="prose driver-doc" data-docbase="{{ url('drivers/' ~ d.id ~ '/') }}">{{ doc_html }}</div>
+        <p class="source-note">The documentation bundled inside <code>{{ d.filename }}</code> {{ latest.tag }}, as Composer shows it.</p>
+        {% elif doc.pdf %}
+        <iframe class="doc-pdf" src="{{ url('drivers/' ~ d.id ~ '/' ~ doc.pdf) }}" title="{{ name }} documentation"></iframe>
+        {% elif doc.text %}
+        <div class="prose driver-doc plain">{{ doc.text }}</div>
+        {% elif not doc.files %}
+        <p class="empty-panel">This driver doesn't bundle any documentation. Check the README.</p>
+        {% endif %}
+      </section>
+
+      <section id="versions" class="tab-panel" role="tabpanel" aria-label="Versions">
+        <ol class="versions">
+        {% for v in d.versions %}
+          <li class="version{% if loop.first %} current{% endif %}">
+            <div class="version-head">
+              <a class="version-tag" href="{{ v.release_url }}">{{ v.tag }}</a>
+              {% if v.channel != 'stable' %}<span class="badge">{{ v.channel }}</span>{% endif %}
+              {% if loop.first %}<span class="badge ok">Latest</span>{% endif %}
+              <time datetime="{{ v.published }}">{{ v.published|date }}</time>
+              <span class="version-size">{{ v.size|size }}</span>
+              <a class="btn-dl small" href="{{ v.url }}">Download</a>
+            </div>
+            {% if notes[v.tag] %}
+            <details{% if loop.first %} open{% endif %}><summary>Release notes</summary><div class="prose notes">{{ notes[v.tag] }}</div></details>
+            {% endif %}
+          </li>
+        {% endfor %}
+        </ol>
+      </section>
+
+      <section id="details" class="tab-panel" role="tabpanel" aria-label="Details">
+        <dl class="facts">
+          <dt>File</dt><dd><code>{{ d.filename }}</code></dd>
+          <dt>Driver version</dt><dd>{{ d.version if d.version is not none else '–' }} <span class="hint">(the <code>&lt;version&gt;</code> in driver.xml; Composer offers an update when it goes up)</span></dd>
+          <dt>Control</dt><dd><code>{{ d.control or '–' }}</code></dd>
+          {% if d.driver_type %}<dt>Driver type</dt><dd><code>{{ d.driver_type }}</code></dd>{% endif %}
+          <dt>Proxies</dt><dd>{% for p in d.proxies %}<a class="proxy" href="{{ url('proxies/' ~ p ~ '/') }}">{{ p }}</a> {% else %}None (a driver without a proxy){% endfor %}</dd>
+          {% if d.capabilities %}<dt>Capabilities</dt><dd class="caps">{% for c in d.capabilities %}<code>{{ c }}</code> {% endfor %}</dd>{% endif %}
+          <dt>Created</dt><dd>{{ d.created or '–' }}</dd>
+          <dt>Modified</dt><dd>{{ d.modified or '–' }}</dd>
+          <dt>Contents</dt><dd>{{ d.files }} files, {{ d.lua_files }} Lua, {{ d.unzipped_bytes|size }} unpacked{% if d.jit %}, JIT enabled{% endif %}</dd>
+          <dt>Registry entry</dt><dd><code>{{ repo.entry }}</code></dd>
+        </dl>
+      </section>
+    </div>
+
+    <aside class="driver-side">
+      <div class="get">
+        <a class="btn-primary" href="{{ latest.url }}">Download {{ d.filename }}</a>
+        <p class="get-meta">{{ latest.tag }}, {{ latest.size|size }}, released {{ latest.published|date }}</p>
+        {% if latest.sha256 %}
+        <div class="sha">
+          <span class="sha-label">SHA-256</span>
+          <code class="sha-value" title="{{ latest.sha256 }}">{{ latest.sha256 }}</code>
+          <button type="button" class="copy" data-copy="{{ latest.sha256 }}">Copy</button>
+        </div>
+        {% endif %}
+      </div>
+
+      {% if requires %}
+      <div class="side-block">
+        <h2>Requires</h2>
+        <ul class="links">{% for x in requires %}<li>{% if x.missing %}<code>{{ x.id }}</code>{% else %}<a href="{{ url('drivers/' ~ x.id ~ '/') }}">{{ x.name or x.id }}</a>{% endif %}</li>{% endfor %}</ul>
+      </div>
+      {% endif %}
+      {% if family_root and family_parts %}
+      <div class="side-block">
+        <h2>More for {{ family_root.name }}</h2>
+        <ul class="links">{% for p in family_parts[:10] %}<li><a href="{{ url('drivers/' ~ (p.id if p.n == 1 else family_root.id) ~ '/') }}{{ '' if p.n == 1 else '#family' }}">{{ p.name }}</a>{% if p.n > 1 %} <span class="hint">{{ p.n }} variants</span>{% endif %}</li>{% endfor %}
+        {% if family_parts|length > 10 %}<li><a href="{{ url('drivers/' ~ family_root.id ~ '/') }}#family">all add-on drivers</a></li>{% endif %}</ul>
+      </div>
+      {% endif %}
+
+      <div class="side-block repo-card">
+        <h2>Source</h2>
+        <a class="repo-name" href="{{ repo.url }}">{{ repo.repo }}</a>
+        {% if repo.description %}<p>{{ repo.description }}</p>{% endif %}
+        <dl class="mini">
+          {% if repo.license %}<dt>License</dt><dd>{{ repo.license }}</dd>{% endif %}
+          <dt>Stars</dt><dd>{{ repo.stars }}</dd>
+          <dt>Releases</dt><dd>{{ repo.releases }}</dd>
+        </dl>
+        <p class="side-actions"><a href="{{ repo.url }}/issues">Issues</a> <a href="{{ repo.url }}">View source</a></p>
+      </div>
+
+      {% if siblings %}
+      <div class="side-block">
+        <h2>Also in {{ repo.name }}</h2>
+        <ul class="links">{% for x in siblings[:10] %}<li><a href="{{ url('drivers/' ~ x.id ~ '/') }}">{{ x.name }}</a></li>{% endfor %}
+        {% if siblings|length > 10 %}<li><a href="{{ url('repos/' ~ d.repo ~ '/') }}">all {{ siblings|length + 1 }} drivers</a></li>{% endif %}</ul>
+      </div>
+      {% endif %}
+      <p class="report"><a href="{{ issues }}?template=report-driver.yml&amp;driver={{ d.filename|urlencode }}&amp;title={{ ('Report: ' ~ d.filename)|urlencode }}">Report this driver</a></p>
+    </aside>
+  </div>
+</div>
+{% endblock %}

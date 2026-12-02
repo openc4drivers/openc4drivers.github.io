@@ -1,0 +1,54 @@
+{% macro icon(r, url, size='') -%}
+{% if r.icon %}<img class="icon {{ size }}" src="{{ url(r.icon) }}" alt="" loading="lazy">
+{%- else %}<span class="icon mono {{ size }}" style="--wire: {{ wire(r.categories[0] if r.categories else '') }}" aria-hidden="true">{{ (r.name or r.id)[:2] }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro badges(r) -%}
+{% if r.channel and r.channel != 'stable' %}<span class="badge">{{ r.channel }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro driver_row(r, url, parts=[]) -%}
+<li class="row{% if parts %} family{% endif %}" style="--wire: {{ wire(r.categories[0] if r.categories else '') }}"
+    data-search="{{ [r.name, r.filename, r.manufacturer or '', r.model or '', r.owner, r.repo_name, r.description, r.proxies|join(' '), r.categories|join(' ')]|join(' ')|lower }}"
+    data-cats="{{ r.categories|join(' ') }}">
+  <a class="row-link" href="{{ url('drivers/' ~ r.id ~ '/') }}">
+    {{ icon(r, url) }}
+    <span class="row-title">
+      <span class="row-name">{{ r.name }}</span>
+      <span class="row-sub">{% if r.manufacturer and r.manufacturer != r.owner %}{{ r.manufacturer }}, {% endif %}by {{ r.owner }}</span>
+    </span>
+  </a>
+  <span class="row-proxies">{% for p in r.proxies %}<a class="proxy" href="{{ url('proxies/' ~ p ~ '/') }}">{{ p }}</a>{% endfor %}{{ badges(r) }}</span>
+  <span class="row-version"><span>{{ r.tag }}</span><time datetime="{{ r.published }}">{{ r.published|date }}</time></span>
+  <a class="btn-dl" href="{{ r.download }}" aria-label="Download {{ r.filename }}">{{ r.filename }}</a>
+  {% if parts %}{{ part_list(r, parts, url) }}{% endif %}
+</li>
+{%- endmacro %}
+
+{% macro part_list(r, parts, url, limit=6) -%}
+{% set total = parts|sum(attribute='n') %}
+<div class="parts">
+  <span class="parts-label">{{ total }} add-on driver{{ 's' if total != 1 }}</span>
+  <ul>
+  {% for p in parts %}
+    <li class="part{% if loop.index > limit %} extra{% endif %}"{% if loop.index > limit %} hidden{% endif %} data-n="{{ p.n }}"
+        data-search="{{ p.search }}" data-cats="{{ p.cats }}">
+      <a href="{{ url('drivers/' ~ (p.id if p.n == 1 else r.id) ~ '/') }}{{ '' if p.n == 1 else '#family' }}">{{ p.name }}{% if p.n > 1 %} <span class="n">{{ p.n }} variants</span>{% endif %}</a>
+    </li>
+  {% endfor %}
+  {% if parts|length > limit %}<li class="part more"><a href="{{ url('drivers/' ~ r.id ~ '/') }}#family">{{ parts|length - limit }} more</a></li>{% endif %}
+  </ul>
+</div>
+{%- endmacro %}
+
+{% macro driver_list(rows, url) -%}
+<ul class="rows top">
+{% for g in rows|group %}{{ driver_row(g.row, url, g.parts) }}
+{% endfor %}
+</ul>
+{%- endmacro %}
+
+{% macro wire_chip(c, n, url, button=False) -%}
+{% if button %}<button type="button" class="chip" data-cat="{{ c }}" aria-pressed="false" style="--wire: {{ wire(c) }}"><span class="swatch"></span>{{ c|cat_name }} <span class="n">{{ n }}</span></button>
+{%- else %}<a class="chip" href="{{ url('categories/' ~ c ~ '/') }}" style="--wire: {{ wire(c) }}"><span class="swatch"></span>{{ c|cat_name }} <span class="n">{{ n }}</span></a>{% endif %}
+{%- endmacro %}

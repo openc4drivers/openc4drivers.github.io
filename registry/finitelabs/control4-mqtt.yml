@@ -1,0 +1,6 @@
+repo: finitelabs/control4-mqtt
+categories: [integration]
+drivers:
+  - asset: mqtt_broker.c4z
+  - asset: mqtt_universal.c4z
+    works_with: [mqtt_broker]

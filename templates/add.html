@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Add a driver – {% endblock %}
+{% block main %}
+<div class="wrap narrow">
+  <header class="page-head"><h1>Add a driver</h1>
+  <p class="lede">The registry lists drivers from public GitHub repositories. It reads your releases; you keep publishing the way you already do.</p></header>
+  <div class="prose">
+    <h2>What gets listed</h2>
+    <ul>
+      <li>A public GitHub repository with the driver's source.</li>
+      <li>A GitHub release with one or more <code>.c4z</code> files attached. Each file becomes a driver page.</li>
+    </ul>
+    <h2>How to submit</h2>
+    <ol>
+      <li>Open an <a href="{{ issues }}?template=add-driver.yml">Add a driver</a> issue and fill in your repository.</li>
+      <li>A check runs on your latest release and replies on the issue.</li>
+      <li>If it passes, a pull request adds your entry, and a maintainer merges it.</li>
+      <li>From then on, new releases show up here within half an hour.</li>
+    </ol>
+    <h2>Publishing new versions</h2>
+    <p>Add the <a href="https://github.com/openc4drivers/actions">openc4drivers publish action</a> to your repository. When you push a tag, it packages your driver, checks it the same way the registry does, creates the GitHub release, and tells the registry so the new version appears within minutes:</p>
+<pre><code>name: Release
+on:
+  push: { tags: ['v*'] }
+permissions: { contents: write, id-token: write, attestations: write }
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: openc4drivers/actions/publish@v1
+        with:
+          driver-dir: driver            # folder holding driver.xml
+          registry-token: ${{ '${{' }} secrets.OPENC4DRIVERS_TOKEN }}   # optional</code></pre>
+    <p>Without <code>registry-token</code>, the release still shows up at the next scheduled sync.</p>
+    <h2>Logos and grouping</h2>
+    <p>Your entry in <code>registry/&lt;owner&gt;/&lt;repo&gt;.yml</code> can set a <code>logo</code> (a file under <code>logos/</code> or an https link) for drivers without an icon. Drivers that list <code>requires</code> or <code>works_with</code> are grouped under that driver.</p>
+    <h2 id="report">Reporting a driver</h2>
+    <p>If a driver is broken, malicious, or listed without its author's agreement, open a <a href="{{ issues }}?template=report-driver.yml">Report a driver</a> issue. Reported drivers are hidden until a maintainer reviews them.</p>
+  </div>
+</div>
+{% endblock %}

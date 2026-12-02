@@ -1,0 +1,6 @@
+repo: finitelabs/control4-wled
+categories: [lighting]
+drivers:
+  - asset: wled.c4z
+  - asset: wled_segment.c4z
+    works_with: [wled]

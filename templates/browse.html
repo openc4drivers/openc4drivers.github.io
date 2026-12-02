@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "_macros.html" import wire_chip %}
+{% block title %}Browse – {% endblock %}
+{% block main %}
+<div class="wrap">
+  <header class="page-head"><h1>Browse</h1></header>
+  <section class="browse-group">
+    <h2 class="section-title">By category</h2>
+    <div class="chips">{% for c, rs in cats %}{{ wire_chip(c, rs|length, url) }}{% endfor %}</div>
+  </section>
+  <section class="browse-group">
+    <h2 class="section-title">By proxy</h2>
+    <p class="hint">The proxy decides what kind of device a driver looks like inside Control4: a light, a thermostat, a lock.</p>
+    <ul class="proxy-grid">{% for p, rs in proxies %}<li><a href="{{ url('proxies/' ~ p ~ '/') }}"><code>{{ p }}</code><span class="n">{{ rs|length }}</span></a></li>{% endfor %}</ul>
+  </section>
+  <section class="browse-group">
+    <h2 class="section-title">By author</h2>
+    <ul class="proxy-grid">{% for login, o in owners.items() %}<li><a href="{{ url('authors/' ~ login ~ '/') }}"><span>{{ o.name or login }}</span><span class="n">{{ by_owner[login]|length }}</span></a></li>{% endfor %}</ul>
+  </section>
+</div>
+{% endblock %}

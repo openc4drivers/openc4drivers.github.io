@@ -1,0 +1,6 @@
+repo: finitelabs/control4-schluter
+categories: [climate]
+drivers:
+  - asset: schluter.c4z
+  - asset: schluter_thermostat.c4z
+    works_with: [schluter]

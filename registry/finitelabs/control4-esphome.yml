@@ -1,0 +1,6 @@
+repo: finitelabs/control4-esphome
+categories: [integration, sensors]
+drivers:
+  - asset: esphome.c4z
+  - asset: "esphome_*.c4z"
+    works_with: [esphome]

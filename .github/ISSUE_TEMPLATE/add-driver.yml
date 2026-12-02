@@ -1,0 +1,39 @@
+name: Add a driver
+description: List a GitHub repository whose releases ship .c4z drivers
+title: "Add driver: "
+labels: [add-driver]
+body:
+  - type: markdown
+    attributes:
+      value: A check runs on your latest release and replies here. If it passes, a pull request adds your entry.
+  - type: input
+    id: repo
+    attributes:
+      label: GitHub repository
+      placeholder: owner/repo
+    validations: { required: true }
+  - type: input
+    id: assets
+    attributes:
+      label: .c4z files
+      description: Which release files to list, comma-separated. Wildcards work. Leave empty for every .c4z.
+      placeholder: "*.c4z"
+  - type: dropdown
+    id: categories
+    attributes:
+      label: Categories
+      multiple: true
+      options: [Lighting, Audio & video, Climate, Security, Sensors, Integration, Utility, Power, Navigator UI, Cameras, I/O modules, Shades, Home Assistant]
+    validations: { required: true }
+  - type: input
+    id: logo
+    attributes:
+      label: Logo (optional)
+      description: An https link to a PNG, JPEG or WebP. Used for drivers whose .c4z has no icon.
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Confirm
+      options:
+        - label: I wrote these drivers, or the author agrees to the listing.
+          required: true

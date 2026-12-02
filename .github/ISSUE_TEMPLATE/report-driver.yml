@@ -1,0 +1,22 @@
+name: Report a driver
+description: A listed driver is broken, unsafe, or listed without its author's agreement
+title: "Report: "
+labels: [report]
+body:
+  - type: input
+    id: driver
+    attributes:
+      label: Driver
+      description: The .c4z file name or the driver page link
+    validations: { required: true }
+  - type: dropdown
+    id: reason
+    attributes:
+      label: Reason
+      options: [Doesn't work, Unsafe or malicious, Listed without the author's agreement, Wrong information, Other]
+    validations: { required: true }
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+    validations: { required: true }

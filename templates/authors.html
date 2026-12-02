@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Authors – {% endblock %}
+{% block main %}
+<div class="wrap">
+  <header class="page-head"><h1>Authors</h1><p class="lede">The people and teams who publish these drivers.</p></header>
+  <ul class="author-list">
+  {% for o in owners %}
+    <li><a href="{{ url('authors/' ~ o.login ~ '/') }}">
+      <img class="avatar" src="{{ o.avatar }}" alt="" width="56" height="56">
+      <span><strong>{{ o.name or o.login }}</strong><span class="hint">{{ by_owner[o.login]|length }} drivers in {{ repos|selectattr('owner','equalto',o.login)|list|length }} repositories</span></span>
+    </a></li>
+  {% endfor %}
+  </ul>
+</div>
+{% endblock %}

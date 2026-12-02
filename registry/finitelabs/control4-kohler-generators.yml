@@ -1,0 +1,6 @@
+repo: finitelabs/control4-kohler-generators
+categories: [power]
+drivers:
+  - asset: kohler_generators.c4z
+  - asset: kohler_generator.c4z
+    works_with: [kohler_generators]

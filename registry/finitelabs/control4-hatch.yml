@@ -1,0 +1,6 @@
+repo: finitelabs/control4-hatch
+categories: [lighting, av]
+drivers:
+  - asset: hatch.c4z
+  - asset: "hatch_*.c4z"
+    works_with: [hatch]

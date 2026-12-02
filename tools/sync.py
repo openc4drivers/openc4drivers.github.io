@@ -1,0 +1,507 @@
+#!/usr/bin/env python3
+"""Read registry/*.yml, fetch each repo's GitHub releases, inspect every .c4z,
+and write data/index.json plus per-driver docs/icons and sanitized READMEs."""
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import hashlib
+import io
+import json
+import os
+import posixpath
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+import yaml
+
+from rtf import rtf_to_html
+from sanitize import clean_html, rewrite_urls
+
+ROOT = Path(__file__).resolve().parent.parent
+CACHE = ROOT / "cache"
+DATA = ROOT / "data"
+API = "https://api.github.com"
+
+MAX_MEMBERS = 4000
+MAX_UNZIPPED = 200 * 1024 * 1024
+DOC_ASSET_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+
+
+# ---------------------------------------------------------------- GitHub API
+
+def _token() -> str | None:
+    tok = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    if tok:
+        return tok
+    try:
+        return subprocess.run(["gh", "auth", "token"], capture_output=True,
+                              text=True, check=True).stdout.strip() or None
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+TOKEN = _token()
+
+
+def api(path: str, accept: str = "application/vnd.github+json", raw: bool = False):
+    """GET with an ETag cache so unchanged resources cost no rate limit."""
+    url = path if path.startswith("http") else API + path
+    key = hashlib.sha1(f"{accept} {url}".encode()).hexdigest()
+    cfile = CACHE / "api" / f"{key}.json"
+    cached = json.loads(cfile.read_text()) if cfile.exists() else None
+    req = urllib.request.Request(url, headers={
+        "Accept": accept, "User-Agent": "openc4drivers-registry",
+        "X-GitHub-Api-Version": "2022-11-28"})
+    if TOKEN:
+        req.add_header("Authorization", f"Bearer {TOKEN}")
+    if cached and cached.get("etag"):
+        req.add_header("If-None-Match", cached["etag"])
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            body = r.read().decode("utf-8")
+            cfile.parent.mkdir(parents=True, exist_ok=True)
+            cfile.write_text(json.dumps({"etag": r.headers.get("ETag"), "body": body}))
+    except urllib.error.HTTPError as e:
+        if e.code == 304 and cached:
+            body = cached["body"]
+        elif e.code == 404:
+            return None
+        else:
+            raise
+    return body if raw else json.loads(body)
+
+
+def download(url: str, dest: Path, digest: str | None) -> Path:
+    if dest.exists() and (not digest or _sha256(dest) == digest):
+        return dest
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    req = urllib.request.Request(url, headers={"User-Agent": "openc4drivers-registry"})
+    with urllib.request.urlopen(req, timeout=120) as r, open(dest.with_suffix(".part"), "wb") as f:
+        shutil.copyfileobj(r, f)
+    dest.with_suffix(".part").rename(dest)
+    if digest and _sha256(dest) != digest:
+        raise ValueError(f"{dest.name}: sha256 mismatch with GitHub's asset digest")
+    return dest
+
+
+def _sha256(p: Path) -> str:
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+# ---------------------------------------------------------------- .c4z inspection
+
+def _safe_name(name: str) -> str | None:
+    n = posixpath.normpath(name.replace("\\", "/"))
+    if n.startswith(("/", "../")) or n == ".." or n == ".":
+        return None
+    return n
+
+
+def _text(el, tag):
+    found = el.find(tag)
+    return found.text.strip() if found is not None and found.text else None
+
+
+def inspect_c4z(path: Path, out_dir: Path) -> dict:
+    """Parse driver.xml; extract icon and bundled docs into out_dir."""
+    issues: list[str] = []
+    z = zipfile.ZipFile(path)
+    infos = z.infolist()
+    if len(infos) > MAX_MEMBERS or sum(i.file_size for i in infos) > MAX_UNZIPPED:
+        raise ValueError("archive too large")
+    names = {}
+    for i in infos:
+        n = _safe_name(i.filename)
+        if n is None:
+            raise ValueError(f"unsafe path in archive: {i.filename!r}")
+        if not i.is_dir():
+            names[n] = i
+    if "driver.xml" not in names:
+        raise ValueError("no driver.xml")
+
+    raw = z.read(names["driver.xml"])
+    try:
+        root = ET.fromstring(raw)
+    except ET.ParseError as e:
+        raise ValueError(f"driver.xml does not parse: {e}")
+
+    script = root.find("config/script")
+    script_attrs = dict(script.attrib) if script is not None else {}
+    encrypted = script_attrs.get("encryption", "0") not in ("", "0")
+    proxies = []
+    for p in root.findall("proxies/proxy"):
+        name = (p.text or "").strip()
+        if name and name not in proxies:
+            proxies.append(name)
+    version = _text(root, "version")
+    if version and not version.isdigit():
+        issues.append(f"driver.xml <version> is not an integer: {version}")
+
+    # capabilities worth surfacing
+    caps = root.find("capabilities")
+    cap_names = sorted({c.tag for c in caps}) if caps is not None else []
+
+    lua = [n for n in names if n.endswith(".lua")]
+    meta = {
+        "name": _text(root, "name"),
+        "manufacturer": _text(root, "manufacturer"),
+        "model": _text(root, "model"),
+        "creator": _text(root, "creator"),
+        "version": int(version) if version and version.isdigit() else version,
+        "created": _text(root, "created"),
+        "modified": _text(root, "modified"),
+        "control": _text(root, "control"),
+        "driver_type": _text(root, "driver"),
+        "proxies": proxies,
+        "capabilities": cap_names,
+        "encrypted": encrypted,
+        "jit": script_attrs.get("jit") == "1",
+        "lua_files": len(lua),
+        "files": len(names),
+        "unzipped_bytes": sum(i.file_size for i in names.values()),
+        "issues": issues,
+    }
+    if encrypted:
+        issues.append("driver is encrypted")
+
+    # icon: biggest PNG under an icons dir
+    icons = [n for n in names if "icon" in n.lower() and n.lower().endswith(".png")]
+    if icons:
+        best = max(icons, key=lambda n: names[n].file_size)
+        (out_dir / "icon.png").write_bytes(z.read(names[best]))
+        meta["icon"] = "icon.png"
+        meta["icon_source"] = "c4z"
+
+    # documentation
+    doc_el = root.find("config/documentation")
+    doc = {"html": None, "text": None, "files": []}
+    if doc_el is not None:
+        f = doc_el.get("file")
+        if f:
+            f = _safe_name(f)
+            if f and f in names:
+                ext = posixpath.splitext(f)[1].lower()
+                if ext in (".html", ".htm"):
+                    doc["html"] = _extract_doc_html(z, names, f, out_dir)
+                else:
+                    dest = out_dir / "docs" / posixpath.basename(f)
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(z.read(names[f]))
+                    doc["files"].append({"name": posixpath.basename(f),
+                                         "href": f"docs/{posixpath.basename(f)}",
+                                         "kind": ext.lstrip(".").upper()})
+                    raw = z.read(names[f])
+                    if ext == ".rtf":
+                        doc["html"] = clean_html(rtf_to_html(raw.decode("cp1252", "replace")))
+                    elif ext in (".txt", ".md"):
+                        doc["text"] = raw.decode("utf-8", "replace")
+                    elif ext == ".pdf":
+                        doc["pdf"] = f"docs/{posixpath.basename(f)}"
+        elif doc_el.text and doc_el.text.strip():
+            doc["text"] = doc_el.text.strip()
+    meta["doc"] = doc
+    return meta
+
+
+def _extract_doc_html(z, names, f, out_dir: Path) -> str:
+    base = posixpath.dirname(f)
+    html = z.read(names[f]).decode("utf-8", "replace")
+    m = re.search(r"<body[^>]*>(.*)</body>", html, re.S | re.I)
+    if m:
+        html = m.group(1)
+    for n, info in names.items():
+        if not n.startswith(base + "/") and base:
+            continue
+        if posixpath.splitext(n)[1].lower() not in DOC_ASSET_EXT:
+            continue
+        rel = posixpath.relpath(n, base) if base else n
+        dest = out_dir / "docs" / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(z.read(info))
+
+    def fix(url: str) -> str | None:
+        if url.startswith(("http://", "https://", "#", "mailto:")):
+            return url
+        rel = _safe_name(url.split("#")[0].split("?")[0])
+        return f"docs/{rel}" if rel else None
+
+    return clean_html(rewrite_urls(html, fix, fix))
+
+
+# ---------------------------------------------------------------- logos
+
+LOGO_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
+MAX_LOGO = 1024 * 1024
+
+
+def fetch_logo(spec: str) -> tuple[bytes, str]:
+    """A manifest logo: a file under logos/ in this repo, or an https URL to an image."""
+    if spec.startswith("https://"):
+        cfile = CACHE / "logos" / hashlib.sha1(spec.encode()).hexdigest()
+        if not cfile.exists():
+            req = urllib.request.Request(spec, headers={"User-Agent": "openc4drivers-registry"})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                ctype = r.headers.get_content_type()
+                if ctype not in LOGO_TYPES:
+                    raise ValueError(f"logo {spec}: {ctype} is not PNG, JPEG or WebP")
+                body = r.read(MAX_LOGO + 1)
+            if len(body) > MAX_LOGO:
+                raise ValueError(f"logo {spec}: larger than 1 MB")
+            cfile.parent.mkdir(parents=True, exist_ok=True)
+            cfile.write_bytes(body)
+            cfile.with_suffix(".type").write_text(LOGO_TYPES[ctype])
+        return cfile.read_bytes(), cfile.with_suffix(".type").read_text()
+    path = (ROOT / spec).resolve()
+    if not path.is_relative_to(ROOT / "logos") or not path.is_file():
+        raise ValueError(f"logo {spec}: not a file under logos/")
+    ext = path.suffix.lower().replace(".jpeg", ".jpg")
+    if ext not in LOGO_TYPES.values() or path.stat().st_size > MAX_LOGO:
+        raise ValueError(f"logo {spec}: must be PNG, JPEG or WebP under 1 MB")
+    return path.read_bytes(), ext
+
+
+def write_logo(spec: str, dest_dir: Path, stem: str) -> str:
+    data, ext = fetch_logo(spec)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    for old in dest_dir.glob(f"{stem}.*"):
+        old.unlink()
+    (dest_dir / f"{stem}{ext}").write_bytes(data)
+    return f"{stem}{ext}"
+
+
+# ---------------------------------------------------------------- sync
+
+def load_registry() -> list[dict]:
+    entries = []
+    for p in sorted((ROOT / "registry").glob("*/*.yml")):
+        e = yaml.safe_load(p.read_text())
+        e["_file"] = str(p.relative_to(ROOT))
+        entries.append(e)
+    return entries
+
+
+def match_rule(entry: dict, asset: str) -> dict | None:
+    rules = entry.get("drivers") or [{"asset": "*.c4z"}]
+    for r in rules:
+        if fnmatch.fnmatchcase(asset, r["asset"]):
+            return r
+    return None
+
+
+def channel_for(entry: dict, rel: dict) -> str:
+    for ch, pattern in (entry.get("channels") or {}).items():
+        if re.search(pattern, rel["tag_name"]):
+            return ch
+    return "pre-release" if rel.get("prerelease") else "stable"
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+def readme_for(repo: str, ref: str) -> str | None:
+    html = api(f"/repos/{repo}/readme?ref={ref}", accept="application/vnd.github.html", raw=True)
+    if not html:
+        return None
+    m = re.search(r'data-path="([^"]*)"', html)
+    base = posixpath.dirname(m.group(1)) if m else ""
+
+    def resolve(url: str, kind: str) -> str | None:
+        if url.startswith(("http://", "https://", "mailto:", "//")):
+            return url
+        if url.startswith("#"):
+            return "#" + url[1:].removeprefix("user-content-")
+        path = _safe_name(posixpath.join(base, url.split("#")[0]))
+        if not path:
+            return None
+        frag = "#" + url.split("#", 1)[1] if "#" in url else ""
+        if kind == "src":
+            return f"https://raw.githubusercontent.com/{repo}/{ref}/{path}"
+        return f"https://github.com/{repo}/blob/{ref}/{path}{frag}"
+
+    html = rewrite_urls(html, lambda u: resolve(u, "href"), lambda u: resolve(u, "src"))
+    html = re.sub(r'id="user-content-', 'id="', html)
+    return clean_html(html)
+
+
+def sync(only: set[str] | None) -> None:
+    DATA.mkdir(exist_ok=True)
+    out_drivers = DATA / "drivers"
+    readmes = DATA / "readme"
+    readmes.mkdir(exist_ok=True)
+    entries = load_registry()
+    repos, drivers, owners, problems = {}, {}, {}, []
+    jobs = []
+
+    for e in entries:
+        full = e["repo"]
+        if only and full not in only:
+            continue
+        print(f"· {full}", file=sys.stderr)
+        meta = api(f"/repos/{full}")
+        if meta is None:
+            problems.append(f"{full}: repository not found")
+            continue
+        rels = [r for r in (api(f"/repos/{full}/releases?per_page=100",
+                                accept="application/vnd.github.html+json") or [])
+                if not r.get("draft")]
+        owner = meta["owner"]["login"]
+        if owner not in owners:
+            u = api(f"/users/{owner}") or {}
+            owners[owner] = {"login": owner, "name": u.get("name"), "avatar": u.get("avatar_url"),
+                             "bio": u.get("bio"), "url": u.get("html_url"), "blog": u.get("blog"),
+                             "type": u.get("type")}
+        lic = meta.get("license") or {}
+        repo_rec = {
+            "repo": full, "owner": owner, "name": meta["name"],
+            "description": meta.get("description"), "url": meta["html_url"],
+            "homepage": meta.get("homepage") or None, "stars": meta.get("stargazers_count", 0),
+            "topics": meta.get("topics", []), "pushed_at": meta.get("pushed_at"),
+            "license": lic.get("spdx_id") if lic.get("spdx_id") not in (None, "NOASSERTION") else None,
+            "license_name": lic.get("name"), "archived": meta.get("archived", False),
+            "categories": e.get("categories", []), "entry": e["_file"], "drivers": [],
+            "releases": len(rels), "readme": None, "latest_tag": rels[0]["tag_name"] if rels else None,
+        }
+        repos[full] = repo_rec
+        if e.get("logo"):
+            try:
+                slug = full.replace("/", "__")
+                repo_rec["logo"] = "repo-logos/" + write_logo(e["logo"], DATA / "repo-logos", slug)
+            except (ValueError, urllib.error.URLError) as ex:
+                problems.append(f"{full}: {ex}")
+
+        for rel in rels:
+            ch = channel_for(e, rel)
+            pdfs = [a for a in rel["assets"] if a["name"].lower().endswith(".pdf")]
+            for a in rel["assets"]:
+                if not a["name"].lower().endswith(".c4z"):
+                    continue
+                rule = match_rule(e, a["name"])
+                if rule is None:
+                    continue
+                did = a["name"][:-4]
+                if did in drivers and drivers[did]["repo"] != full:
+                    problems.append(f"{full}: {a['name']} already listed by {drivers[did]['repo']}")
+                    continue
+                d = drivers.setdefault(did, {
+                    "id": did, "filename": a["name"], "repo": full, "owner": owner,
+                    "categories": e.get("categories", []),
+                    "works_with": rule.get("works_with", []),
+                    "requires": rule.get("requires", e.get("requires", [])),
+                    "versions": [], "_pdfs": pdfs,
+                    "_logo": rule.get("logo"), "_logo_fallback": e.get("logo"),
+                })
+                d["versions"].append({
+                    "tag": rel["tag_name"], "title": rel.get("name") or rel["tag_name"],
+                    "channel": ch, "published": rel.get("published_at"),
+                    "notes_html": clean_html(rel.get("body_html") or ""),
+                    "url": a["browser_download_url"], "size": a["size"],
+                    "sha256": (a.get("digest") or "").removeprefix("sha256:") or None,
+                    "downloads": a.get("download_count", 0),
+                    "release_url": rel["html_url"],
+                })
+                if len(d["versions"]) == 1:
+                    jobs.append(d)
+
+        if rels:
+            try:
+                repo_rec["readme"] = readme_for(full, rels[0]["tag_name"])
+            except urllib.error.HTTPError as ex:
+                problems.append(f"{full}: README fetch failed ({ex.code})")
+        else:
+            problems.append(f"{full}: no releases yet")
+
+    def inspect(d):
+        latest = d["versions"][0]
+        sha = latest["sha256"]
+        path = download(latest["url"], CACHE / "c4z" / d["repo"] / latest["tag"] / d["filename"], sha)
+        latest["sha256"] = latest["sha256"] or _sha256(path)
+        out = out_drivers / d["id"]
+        if out.exists():
+            shutil.rmtree(out)
+        out.mkdir(parents=True)
+        try:
+            d.update(inspect_c4z(path, out))
+        except (ValueError, zipfile.BadZipFile) as ex:
+            d["issues"] = [str(ex)]
+            d["invalid"] = True
+        latest["driver_version"] = d.get("version")
+        # a driver rule's logo replaces the .c4z icon; the entry's logo fills in when there is none
+        logo, fallback = d.pop("_logo"), d.pop("_logo_fallback")
+        spec = logo or (fallback if not d.get("icon") else None)
+        if spec:
+            try:
+                if d.get("icon"):
+                    (out / d["icon"]).unlink(missing_ok=True)
+                d["icon"] = write_logo(spec, out, "icon")
+                d["icon_source"] = "registry"
+            except (ValueError, urllib.error.URLError) as ex:
+                d.setdefault("issues", []).append(str(ex))
+        # release PDFs named after the driver ("WLED.Segment.Documentation.pdf")
+        want = _norm(d.get("name") or d["id"])
+        pdfs = d.pop("_pdfs")
+        for p in pdfs:
+            stem = _norm(p["name"].rsplit(".pdf", 1)[0].replace("Documentation", ""))
+            if stem == want or (len(pdfs) == 1 and len([x for x in drivers.values() if x["repo"] == d["repo"]]) == 1):
+                d.setdefault("doc", {"html": None, "text": None, "files": []})["files"].append(
+                    {"name": p["name"], "href": p["browser_download_url"], "kind": "PDF"})
+        return d
+
+    with ThreadPoolExecutor(8) as pool:
+        for d in pool.map(inspect, jobs):
+            print(f"  ✓ {d['repo']}  {d['filename']}  v{d.get('version')}", file=sys.stderr)
+
+    # a filename missing from its repo's newest .c4z release has been renamed or dropped
+    newest = {}
+    for d in drivers.values():
+        tag = d["versions"][0]["published"] or ""
+        newest[d["repo"]] = max(newest.get(d["repo"], ""), tag)
+    for d in drivers.values():
+        d["retired"] = (d["versions"][0]["published"] or "") < newest[d["repo"]]
+
+    for d in drivers.values():
+        repos[d["repo"]]["drivers"].append(d["id"])
+        # resolve dependency names (ids or driver names)
+        by_name = {x.get("name"): x["id"] for x in drivers.values()}
+        d["requires"] = [r if r in drivers else by_name.get(r, r) for r in d["requires"]]
+        d["works_with"] = [r if r in drivers else by_name.get(r, r) for r in d["works_with"]]
+    for full, r in repos.items():
+        if r["readme"] is not None:
+            slug = full.replace("/", "__")
+            (readmes / f"{slug}.html").write_text(r["readme"])
+            r["readme"] = f"readme/{slug}.html"
+        r["drivers"].sort()
+
+    index = {
+        "schema": 1,
+        "generated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "owners": owners,
+        "repos": repos,
+        "drivers": sorted(drivers.values(), key=lambda d: (d.get("name") or d["id"]).lower()),
+        "problems": problems,
+    }
+    (DATA / "index.json").write_text(json.dumps(index, indent=1))
+    print(f"{len(drivers)} drivers from {len(repos)} repos; {len(problems)} problems", file=sys.stderr)
+    for p in problems:
+        print(f"  ! {p}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("repos", nargs="*", help="only these owner/repo entries")
+    a = ap.parse_args()
+    sync(set(a.repos) or None)

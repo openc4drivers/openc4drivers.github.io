@@ -1,0 +1,4 @@
+repo: bphillips09/Control4-HA-Thermostat
+categories: [home-assistant, climate]
+requires: [HA.Coordinator]
+logo: logos/home-assistant.png

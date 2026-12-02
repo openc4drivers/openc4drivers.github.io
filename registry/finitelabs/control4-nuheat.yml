@@ -1,0 +1,6 @@
+repo: finitelabs/control4-nuheat
+categories: [climate]
+drivers:
+  - asset: nuheat.c4z
+  - asset: nuheat_thermostat.c4z
+    works_with: [nuheat]

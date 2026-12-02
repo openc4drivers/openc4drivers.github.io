@@ -1,0 +1,4 @@
+repo: bphillips09/Control4-HA-Garage-Door
+categories: [home-assistant, security]
+requires: [HA.Coordinator]
+logo: logos/home-assistant.png

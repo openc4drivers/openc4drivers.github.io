@@ -1,0 +1,4 @@
+repo: bphillips09/Control4-HA-Switch
+categories: [home-assistant, power]
+requires: [HA.Coordinator]
+logo: logos/home-assistant.png

@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% from "_macros.html" import driver_list %}
+{% block title %}{{ title }} – {% endblock %}
+{% block main %}
+{% if kind == 'category' %}<div class="driver-band" style="--wire: {{ wire(key) }}"></div>{% endif %}
+<div class="wrap">
+  <nav class="crumbs" aria-label="Breadcrumb"><a href="{{ url('browse/') }}">Browse</a> / <span>{{ 'Categories' if kind == 'category' else 'Proxies' }}</span></nav>
+  <header class="page-head">
+    {% if kind == 'proxy' %}<h1><code class="proxy-title">{{ title }}</code></h1>
+    <p class="lede">Drivers that expose the <code>{{ key }}</code> proxy, so they appear to Control4 as that kind of device.</p>
+    {% else %}<h1>{{ title }}</h1>{% endif %}
+  </header>
+  <p class="count">{{ rows|length }} driver{{ 's' if rows|length != 1 }}</p>
+  {{ driver_list(rows, url) }}
+</div>
+{% endblock %}

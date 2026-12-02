@@ -1,0 +1,4 @@
+repo: bphillips09/Control4-HA-Blinds
+categories: [home-assistant, shades]
+requires: [HA.Coordinator]
+logo: logos/home-assistant.png

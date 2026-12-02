@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %}Open C4 Drivers</title>
+<meta name="description" content="{% block description %}Open-source drivers for Control4, collected from GitHub.{% endblock %}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url('static/style.css') }}">
+<script src="{{ url('static/app.js') }}" defer></script>
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="wordmark" href="{{ url('') }}"><span class="plug" aria-hidden="true"></span>Open C4 Drivers</a>
+    <nav aria-label="Main">
+      <a href="{{ url('drivers/') }}"{% if page_path.startswith('drivers/') %} aria-current="page"{% endif %}>Drivers</a>
+      <a href="{{ url('browse/') }}"{% if page_path.startswith(('browse/','categories/','proxies/')) %} aria-current="page"{% endif %}>Browse</a>
+      <a href="{{ url('repos/') }}"{% if page_path.startswith('repos/') %} aria-current="page"{% endif %}>Repositories</a>
+      <a href="{{ url('authors/') }}"{% if page_path.startswith('authors/') %} aria-current="page"{% endif %}>Authors</a>
+      <a class="nav-add" href="{{ url('add/') }}">Add a driver</a>
+    </nav>
+  </div>
+</header>
+<main id="main">
+{% block main %}{% endblock %}
+</main>
+<footer class="site-footer">
+  <div class="wrap">
+    <p>Every driver here is built and published by its author on GitHub. Read the source before you install it on a controller.</p>
+    <p>Not affiliated with or endorsed by Snap One or Control4. Control4 is a trademark of Snap One, LLC.</p>
+    <p><a href="{{ url('api/v1/index.json') }}">index.json</a> <a href="https://github.com/openc4drivers/registry">Registry on GitHub</a> <a href="https://github.com/openc4drivers/actions">Publish action</a></p>
+  </div>
+</footer>
+</body>
+</html>

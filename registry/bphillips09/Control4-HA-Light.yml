@@ -1,0 +1,4 @@
+repo: bphillips09/Control4-HA-Light
+categories: [home-assistant, lighting]
+requires: [HA.Coordinator]
+logo: logos/home-assistant.png

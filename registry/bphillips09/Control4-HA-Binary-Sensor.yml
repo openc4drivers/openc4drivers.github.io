@@ -1,0 +1,4 @@
+repo: bphillips09/Control4-HA-Binary-Sensor
+categories: [home-assistant, sensors]
+requires: [HA.Coordinator]
+logo: logos/home-assistant.png
