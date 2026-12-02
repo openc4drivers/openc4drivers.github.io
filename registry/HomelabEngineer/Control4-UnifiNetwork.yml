@@ -1,0 +1,6 @@
+repo: HomelabEngineer/Control4-UnifiNetwork
+categories: [power, integration]
+drivers:
+  - asset: unifi_network.c4z
+  - asset: "unifi_*.c4z"
+    works_with: [unifi_network]

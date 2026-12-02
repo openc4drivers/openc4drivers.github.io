@@ -1,0 +1,6 @@
+repo: cajunflavoredbob/openhac4
+categories: [home-assistant, integration]
+drivers:
+  - asset: openhac4_gateway.c4z
+  - asset: "openhac4_*.c4z"
+    works_with: [openhac4_gateway]

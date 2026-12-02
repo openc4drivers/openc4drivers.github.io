@@ -1,0 +1,6 @@
+repo: skialpine/control4-schlage
+categories: [security]
+drivers:
+  - asset: schlage_account.c4z
+  - asset: schlage_lock.c4z
+    works_with: [schlage_account]

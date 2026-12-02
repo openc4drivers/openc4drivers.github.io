@@ -1,0 +1,6 @@
+repo: The1TrueJoe/control4-roomcontrol-webhook
+categories: [integration, utility]
+drivers:
+  - asset: room_control_webhook.c4z
+  - asset: room_control_webhook_room.c4z
+    works_with: [room_control_webhook]

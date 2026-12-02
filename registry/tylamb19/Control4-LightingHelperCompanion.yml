@@ -1,0 +1,5 @@
+repo: tylamb19/Control4-LightingHelperCompanion
+categories: [lighting]
+drivers:
+  - asset: lighting_helper_companion.c4z
+    works_with: [lighting_helper]

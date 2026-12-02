@@ -1,0 +1,5 @@
+repo: corytron/c4-modernforms-driver
+categories: [climate, lighting]
+drivers:
+  - asset: modernforms_fan.c4z
+  - asset: modernforms_breeze_fan.c4z

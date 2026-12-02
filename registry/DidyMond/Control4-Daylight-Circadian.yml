@@ -1,0 +1,6 @@
+repo: DidyMond/Control4-Daylight-Circadian
+categories: [lighting]
+drivers:
+  - asset: daylight_circadian_controller.c4z
+  - asset: daylight_circadian_webview.c4z
+    works_with: [daylight_circadian_controller]

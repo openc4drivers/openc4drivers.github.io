@@ -1,0 +1,6 @@
+repo: efic1/C4-ShellyHybrid
+categories: [lighting, power]
+drivers:
+  - asset: shelly_hub.c4z
+  - asset: "shelly_*.c4z"
+    works_with: [shelly_hub]

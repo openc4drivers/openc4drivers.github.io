@@ -1,0 +1,6 @@
+repo: jagdeep85/control4-kasa-cloud-driver
+categories: [lighting, power]
+drivers:
+  - asset: kasa_account.c4z
+  - asset: "kasa_*.c4z"
+    works_with: [kasa_account]

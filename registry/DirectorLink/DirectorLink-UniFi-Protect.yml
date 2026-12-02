@@ -1,0 +1,6 @@
+repo: DirectorLink/DirectorLink-UniFi-Protect
+categories: [cameras, security]
+drivers:
+  - asset: DirectorLink-UniFi-Protect.c4z
+  - asset: DirectorLink-UniFi-Protect-Camera.c4z
+    works_with: [DirectorLink-UniFi-Protect]

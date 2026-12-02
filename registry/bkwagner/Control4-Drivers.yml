@@ -1,0 +1,9 @@
+repo: bkwagner/Control4-Drivers
+categories: [av, climate]
+drivers:
+  - asset: warmlyyours_oj.c4z
+  - asset: warmlyyours_oj_thermostat.c4z
+    works_with: [warmlyyours_oj]
+  - asset: atv.c4z
+  - asset: atv_tv.c4z
+  - asset: um_jellyfin.c4z

@@ -1,0 +1,7 @@
+repo: corytron/c4-hue-driver
+categories: [lighting]
+drivers:
+  - asset: hue_bridge.c4z
+  - asset: hue_syncbox.c4z
+  - asset: "hue_*.c4z"
+    works_with: [hue_bridge]

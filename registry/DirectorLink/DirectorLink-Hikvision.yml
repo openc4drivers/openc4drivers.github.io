@@ -1,0 +1,6 @@
+repo: DirectorLink/DirectorLink-Hikvision
+categories: [cameras]
+drivers:
+  - asset: DirectorLink-Hikvision.c4z
+  - asset: DirectorLink-Hikvision-Camera.c4z
+    works_with: [DirectorLink-Hikvision]

@@ -1,0 +1,6 @@
+repo: jagdeep85/control4-smartthings-driver
+categories: [integration]
+drivers:
+  - asset: st_account.c4z
+  - asset: "st_*.c4z"
+    works_with: [st_account]

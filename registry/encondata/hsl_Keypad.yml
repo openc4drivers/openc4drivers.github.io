@@ -1,0 +1,4 @@
+repo: encondata/hsl_Keypad
+categories: [ui]
+drivers:
+  - asset: HSLKeypad.c4z

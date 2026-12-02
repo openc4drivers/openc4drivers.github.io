@@ -465,13 +465,16 @@ def sync(only: set[str] | None) -> None:
         for d in pool.map(inspect, jobs):
             print(f"  ✓ {d['repo']}  {d['filename']}  v{d.get('version')}", file=sys.stderr)
 
-    # a filename missing from its repo's newest .c4z release has been renamed or dropped
-    newest = {}
+    # a file was renamed when a newer file in the same repo carries the same driver name
+    # (repos that release each driver separately keep all of them)
+    def when(x):
+        return x["versions"][0]["published"] or ""
+
     for d in drivers.values():
-        tag = d["versions"][0]["published"] or ""
-        newest[d["repo"]] = max(newest.get(d["repo"], ""), tag)
-    for d in drivers.values():
-        d["retired"] = (d["versions"][0]["published"] or "") < newest[d["repo"]]
+        name = (d.get("name") or "").lower()
+        d["retired"] = bool(name) and any(
+            o["repo"] == d["repo"] and o["id"] != d["id"] and (o.get("name") or "").lower() == name
+            and when(o) > when(d) for o in drivers.values())
 
     for d in drivers.values():
         repos[d["repo"]]["drivers"].append(d["id"])

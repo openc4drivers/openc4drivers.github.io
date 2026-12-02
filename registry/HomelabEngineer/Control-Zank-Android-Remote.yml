@@ -1,0 +1,6 @@
+repo: HomelabEngineer/Control-Zank-Android-Remote
+categories: [av]
+drivers:
+  - asset: zank_android_remote.c4z
+  - asset: "zank_miniapp_*.c4z"
+    works_with: [zank_android_remote]
