@@ -1,0 +1,8 @@
+repo: The1TrueJoe/control4-tuya
+categories: [lighting, power]
+drivers:
+  - asset: tuya_bridge.c4z
+  - asset: tuya_light.c4z
+    works_with: [tuya_bridge]
+  - asset: tuya_plug.c4z
+    works_with: [tuya_bridge]

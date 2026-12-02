@@ -38,7 +38,7 @@ DEVICE_TYPES = {
     "bluray": "Disc player", "screen": "Projector screen", "audio_zone": "Audio zone",
     "uibutton": "Navigator button", "keypad_proxy": "Keypad", "controller": "Controller",
     "relaysingle_relay": "Relay", "relaysingle_garage_door": "Garage door",
-    "contactsingle_motionsensor": "Motion sensor", "contactsingle_doorcontactsensor": "Door sensor",
+    "contactsingle": "Contact sensor", "contactsingle_motionsensor": "Motion sensor", "contactsingle_doorcontactsensor": "Door sensor",
     "contactsingle_windowcontactsensor": "Window sensor", "contactsingle_smokedetector": "Smoke detector",
     "contactsingle_carbonmonoxidedetector": "CO detector", "contactsingle_waterdetector": "Water sensor",
     "contactsingle_doorbell": "Doorbell", "contactsingle_temperature": "Temperature sensor",
