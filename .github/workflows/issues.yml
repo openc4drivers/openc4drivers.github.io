@@ -50,39 +50,3 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}', N: '${{ github.event.issue.number }}', URL: '${{ steps.pr.outputs.pull-request-url }}' }
         run: gh issue comment "$N" --repo "$GITHUB_REPOSITORY" --body "Opened $URL. A maintainer merges it, and the driver shows up on the site after the next sync."
 
-  # "Update owner/repo to TAG", opened by the openc4drivers/actions publish action after a release
-  update:
-    if: github.event.action == 'opened' && startsWith(github.event.issue.title, 'Update ')
-    runs-on: ubuntu-latest
-    permissions: { contents: read, issues: write, actions: write }
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: '3.12', cache: pip }
-      - run: pip install -r requirements.txt && sudo apt-get install -y -qq lua5.1
-      - id: parse
-        env: { TITLE: '${{ github.event.issue.title }}' }
-        run: |
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import os, re
-          m = re.match(r"^Update ([A-Za-z0-9-]+/[A-Za-z0-9._-]+) to ([A-Za-z0-9._/+-]+)$", os.environ["TITLE"])
-          print(f"repo={m.group(1)}\ntag={m.group(2)}" if m else "repo=\ntag=")
-          PY
-      - id: check
-        env: { GH_TOKEN: '${{ github.token }}', REPO: '${{ steps.parse.outputs.repo }}', TAG: '${{ steps.parse.outputs.tag }}' }
-        run: python tools/intake.py update --repo "$REPO" --tag "$TAG" --report report.md
-      - name: Publish now instead of waiting for the next sync
-        if: steps.check.outputs.ok == 'true'
-        env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh workflow run site.yml --repo "$GITHUB_REPOSITORY"
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          N: ${{ github.event.issue.number }}
-          OK: ${{ steps.check.outputs.ok }}
-        run: |
-          if [ "$OK" = true ]; then
-            printf '\nPublishing now; the site updates in a few minutes.\n' >> report.md
-            gh issue close "$N" --repo "$GITHUB_REPOSITORY" --comment "$(cat report.md)"
-          else
-            gh issue comment "$N" --repo "$GITHUB_REPOSITORY" --body-file report.md
-          fi

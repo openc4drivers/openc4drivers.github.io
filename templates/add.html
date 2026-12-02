@@ -18,21 +18,22 @@
       <li>From then on, new releases show up here within half an hour.</li>
     </ol>
     <h2>Publishing new versions</h2>
-    <p>Add the <a href="https://github.com/openc4drivers/actions">openc4drivers publish action</a> to your repository. When you push a tag, it packages your driver, checks it the same way the registry does, creates the GitHub release, and tells the registry so the new version appears within minutes:</p>
+    <p>Publish a new GitHub release with the <code>.c4z</code> attached. The registry checks every listed repository every half hour and adds the new version on its own. Raise <code>&lt;version&gt;</code> in <code>driver.xml</code> with each release so Composer offers the update.</p>
+    <p>If you'd like releases built for you, a short workflow does it whenever you push a tag:</p>
 <pre><code>name: Release
 on:
   push: { tags: ['v*'] }
-permissions: { contents: write, id-token: write, attestations: write }
+permissions: { contents: write }
 jobs:
   release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: openc4drivers/actions/publish@v1
-        with:
-          driver-dir: driver            # folder holding driver.xml
-          registry-token: ${{ '${{' }} secrets.OPENC4DRIVERS_TOKEN }}   # optional</code></pre>
-    <p>Without <code>registry-token</code>, the release still shows up at the next scheduled sync.</p>
+      - run: |
+          sed -i "s|&lt;version&gt;[^&lt;]*&lt;/version&gt;|&lt;version&gt;${GITHUB_REF_NAME#v}&lt;/version&gt;|" driver/driver.xml
+          (cd driver &amp;&amp; zip -r ../my_driver.c4z .)
+          gh release create "$GITHUB_REF_NAME" my_driver.c4z --generate-notes
+        env: { GH_TOKEN: ${{ '${{' }} github.token }} }</code></pre>
     <h2>Logos and grouping</h2>
     <p>Your entry in <code>registry/&lt;owner&gt;/&lt;repo&gt;.yml</code> can set a <code>logo</code> (a file under <code>logos/</code> or an https link) for drivers without an icon. Drivers that list <code>requires</code> or <code>works_with</code> are grouped under that driver.</p>
     <h2 id="report">Reporting a driver</h2>

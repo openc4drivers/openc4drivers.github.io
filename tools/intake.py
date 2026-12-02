@@ -2,7 +2,6 @@
 """Check a driver repository for the registry, from an issue form or an entry file.
 
   intake.py add      --issue-env BODY_VAR       (Add a driver issue)
-  intake.py update   --repo owner/repo --tag T  (a new release of a listed repo)
   intake.py check    registry/owner/repo.yml... (pull requests)
   intake.py write-entry --entry-env ENTRY_VAR   (write the YAML the add check produced)
 
@@ -155,7 +154,7 @@ def check_repo(full: str, entry: dict, report: Report, tag: str | None = None,
                                        for a in r["assets"])), None)
     if rel is None:
         report.add(FAIL, "No release has a `.c4z` file attached. Publish a GitHub release with the "
-                         "driver file as an asset (the openc4drivers/actions publish action does this).")
+                         "driver file as an asset.")
         return
     assets = [a for a in rel["assets"] if a["name"].endswith(".c4z") and sync.match_rule(entry, a["name"])]
     report.add(PASS, f"Release [{rel['tag_name']}]({rel['html_url']}) has {len(assets)} `.c4z` "
@@ -257,20 +256,6 @@ def cmd_add(a) -> Report:
     return report
 
 
-def cmd_update(a) -> Report:
-    report = Report(f"Update check for {a.repo} {a.tag}")
-    full = clean_repo(a.repo or "")
-    if not full or not TAG_RE.match(a.tag or ""):
-        report.add(FAIL, "Expected a title like `Update owner/repo to v12`.")
-        return report
-    path = ROOT / "registry" / f"{full}.yml"
-    if not path.exists():
-        report.add(FAIL, f"`{full}` isn't listed yet. Open an **Add a driver** issue first.")
-        return report
-    check_repo(full, yaml.safe_load(path.read_text()), report, tag=a.tag)
-    return report
-
-
 def cmd_check(a) -> Report:
     report = Report("Registry entry check")
     for f in a.files:
@@ -302,7 +287,6 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("add"); p.add_argument("--issue-env", required=True)
-    p = sub.add_parser("update"); p.add_argument("--repo"); p.add_argument("--tag")
     p = sub.add_parser("check"); p.add_argument("files", nargs="*")
     p = sub.add_parser("write-entry"); p.add_argument("--entry-env", required=True)
     for p in sub.choices.values():
@@ -310,7 +294,7 @@ def main():
     a = ap.parse_args()
     if a.cmd == "write-entry":
         return cmd_write_entry(a)
-    report = {"add": cmd_add, "update": cmd_update, "check": cmd_check}[a.cmd](a)
+    report = {"add": cmd_add, "check": cmd_check}[a.cmd](a)
     Path(a.report).write_text(report.markdown())
     print(report.markdown())
     gh_out = os.environ.get("GITHUB_OUTPUT")
