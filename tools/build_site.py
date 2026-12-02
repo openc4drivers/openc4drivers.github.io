@@ -114,7 +114,8 @@ def main():
         shutil.copytree(DATA / "repo-logos", OUT / "repo-logos")
     site = Site(a.local, a.base)
     all_rows = {d["id"]: row(d, repos) for d in ix["drivers"]}
-    rows = [r for r in all_rows.values() if not r["retired"]]
+    rows = sorted((r for r in all_rows.values() if not r["retired"]),
+                  key=lambda r: (-r["stars"], r["name"].lower()))
     rows_by_id = {r["id"]: r for r in rows}
 
     # families: a driver belongs under the first driver it requires or works with,

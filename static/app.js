@@ -43,7 +43,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const p = new URLSearchParams();
       if (q.value) p.set("q", q.value);
       if (active.size) p.set("cat", [...active].join(","));
-      if (sortSel && sortSel.value !== "name") p.set("sort", sortSel.value);
+      if (sortSel && sortSel.value !== "stars") p.set("sort", sortSel.value);
       const qs = p.toString();
       history.replaceState(null, "", qs ? "?" + qs : location.pathname);
     };
@@ -56,10 +56,10 @@ document.addEventListener("DOMContentLoaded", () => {
       updated: (a, b) => b.dataset.updated.localeCompare(a.dataset.updated) || sorters.name(a, b),
     };
     const sortRows = () => {
-      const key = sorters[sortSel.value] ? sortSel.value : "name";
+      const key = sorters[sortSel.value] ? sortSel.value : "stars";
       [...tops].sort(sorters[key]).forEach(r => list.appendChild(r));
     };
-    sortSel.value = params.get("sort") || "name";
+    sortSel.value = params.get("sort") || "stars";
     sortSel.addEventListener("change", () => { sortRows(); apply(); });
     sortRows();
 
