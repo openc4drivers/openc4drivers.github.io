@@ -9,9 +9,9 @@
     <div class="chips">{% for c, rs in cats %}{{ wire_chip(c, rs|length, url) }}{% endfor %}</div>
   </section>
   <section class="browse-group">
-    <h2 class="section-title">By proxy</h2>
-    <p class="hint">The proxy decides what kind of device a driver looks like inside Control4: a light, a thermostat, a lock.</p>
-    <ul class="proxy-grid">{% for p, rs in proxies %}<li><a href="{{ url('proxies/' ~ p ~ '/') }}"><code>{{ p }}</code><span class="n">{{ rs|length }}</span></a></li>{% endfor %}</ul>
+    <h2 class="section-title">By device type</h2>
+    <p class="hint">What the driver shows up as inside Control4.</p>
+    <ul class="proxy-grid">{% for label, slug, rs in types %}<li><a href="{{ url('types/' ~ slug ~ '/') }}"><span>{{ label }}</span><span class="n">{{ rs|length }}</span></a></li>{% endfor %}</ul>
   </section>
   <section class="browse-group">
     <h2 class="section-title">By author</h2>

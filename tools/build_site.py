@@ -26,6 +26,40 @@ WIRE = {
     "ui": "#0F9AA8", "cameras": "#4F55C9", "io": "#8C7A12", "shades": "#3B8B78",
     "home-assistant": "#1AA6DB",
 }
+# Control4's built-in proxies as plain device types; anything else is a driver's own proxy and stays hidden
+DEVICE_TYPES = {
+    "light_v2": "Light", "light": "Light", "fan": "Fan", "blind": "Shade", "blindV2": "Shade",
+    "thermostatV2": "Thermostat", "thermostat": "Thermostat", "pool": "Pool",
+    "lock": "Lock", "securitypanel": "Security panel", "camera": "Camera",
+    "doorstation": "Door station", "intercom": "Intercom", "garage_door": "Garage door",
+    "media_player": "Media player", "media_service": "Media service", "avswitch": "AV switch",
+    "receiver": "Receiver", "amplifier": "Amplifier", "tv": "TV", "projector": "Projector",
+    "cable": "Cable box", "satellite": "Satellite", "tuner": "Tuner", "dvd": "Disc player",
+    "bluray": "Disc player", "screen": "Projector screen", "audio_zone": "Audio zone",
+    "uibutton": "Navigator button", "keypad_proxy": "Keypad", "controller": "Controller",
+    "relaysingle_relay": "Relay", "relaysingle_garage_door": "Garage door",
+    "contactsingle_motionsensor": "Motion sensor", "contactsingle_doorcontactsensor": "Door sensor",
+    "contactsingle_windowcontactsensor": "Window sensor", "contactsingle_smokedetector": "Smoke detector",
+    "contactsingle_carbonmonoxidedetector": "CO detector", "contactsingle_waterdetector": "Water sensor",
+    "contactsingle_doorbell": "Doorbell", "contactsingle_temperature": "Temperature sensor",
+}
+
+
+def type_slug(label: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", label.lower()).strip("-")
+
+
+def device_types(proxies: list[str]) -> list[dict]:
+    out = []
+    for p in proxies:
+        label = DEVICE_TYPES.get(p)
+        if not label and p.startswith("contactsingle_"):
+            label = "Contact sensor"
+        if label and label not in [t["label"] for t in out]:
+            out.append({"label": label, "slug": type_slug(label)})
+    return out
+
+
 CATEGORY_NAMES = {
     "av": "Audio & video", "ui": "Navigator UI", "io": "I/O modules", "home-assistant": "Home Assistant",
 }
@@ -85,7 +119,8 @@ def row(d: dict, repos: dict) -> dict:
         "id": d["id"], "name": d.get("name") or d["id"], "filename": d["filename"],
         "owner": d["owner"], "repo": d["repo"], "repo_name": r["name"],
         "manufacturer": d.get("manufacturer"), "model": d.get("model"),
-        "proxies": d.get("proxies", []), "categories": d.get("categories", []),
+        "proxies": d.get("proxies", []), "types": device_types(d.get("proxies", [])),
+        "categories": d.get("categories", []),
         "tag": latest["tag"], "published": latest["published"], "channel": latest["channel"],
         "license": r["license"], "encrypted": d.get("encrypted", False),
         "icon": f"drivers/{d['id']}/{d['icon']}" if d.get("icon") else None,
@@ -163,7 +198,8 @@ def main():
                 part["name"] = m[0]["short"]
             parts.append({
                 "name": part["name"], "n": len(m), "id": m[0]["id"], "members": m,
-                "search": " ".join(x["name"] + " " + x["filename"] + " " + " ".join(x["proxies"]) for x in m).lower(),
+                "search": " ".join(x["name"] + " " + x["filename"] + " " + " ".join(x["proxies"])
+                                   + " " + " ".join(t["label"] for t in x["types"]) for x in m).lower(),
                 "cats": " ".join(sorted({c for x in m for c in x["categories"]})),
             })
         return sorted(parts, key=lambda p: p["name"].lower())
@@ -180,11 +216,12 @@ def main():
     for r in rows:
         for c in r["categories"]:
             cats[c].append(r)
-        for p in r["proxies"]:
-            proxies[p].append(r)
+        for t in r["types"]:
+            proxies[t["slug"]].append(r)
         by_owner[r["owner"]].append(r)
     cat_list = sorted(cats.items(), key=lambda kv: (-len(kv[1]), kv[0]))
-    proxy_list = sorted(proxies.items(), key=lambda kv: (-len(kv[1]), kv[0]))
+    type_labels = {t["slug"]: t["label"] for r in rows for t in r["types"]}
+    proxy_list = sorted(((type_labels[k], k, v) for k, v in proxies.items()), key=lambda x: (-len(x[2]), x[0]))
     live_repos = sorted((r for r in repos.values()), key=lambda r: (r["owner"].lower(), r["name"].lower()))
 
     stats = {"drivers": len(rows), "repos": len([r for r in repos.values() if r["drivers"]]),
@@ -206,6 +243,7 @@ def main():
         root_id = me["family"] if me else d["id"]
         family = members.get(root_id, [])
         in_family = {x["id"] for x in family} | {root_id}
+        d["types"] = device_types(d.get("proxies", []))
         site.render(f"drivers/{d['id']}/", "driver.html", d=d, me=me or all_rows[d["id"]], repo=r,
                     owner=owners[d["owner"]],
                     doc_html=Markup(doc.get("html") or ""), doc=doc,
@@ -232,9 +270,11 @@ def main():
 
     for c, rs in cat_list:
         site.render(f"categories/{c}/", "facet.html", kind="category", key=c, title=cat_name(c), rows=rs)
-    for p, rs in proxy_list:
-        site.render(f"proxies/{p}/", "facet.html", kind="proxy", key=p, title=p, rows=rs)
-    site.render("browse/", "browse.html", cats=cat_list, proxies=proxy_list, owners=owners, by_owner=by_owner)
+    for label, slug, rs in proxy_list:
+        raw = sorted({p for r in rs for p in r["proxies"] if DEVICE_TYPES.get(p) == label
+                      or (label == "Contact sensor" and p.startswith("contactsingle_"))})
+        site.render(f"types/{slug}/", "facet.html", kind="type", key=slug, title=label, rows=rs, raw=raw)
+    site.render("browse/", "browse.html", cats=cat_list, types=proxy_list, owners=owners, by_owner=by_owner)
     site.render("add/", "add.html", stats=stats)
 
     api = OUT / "api" / "v1"

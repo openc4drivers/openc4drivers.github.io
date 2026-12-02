@@ -309,3 +309,7 @@ a.part-card:hover { border-color: var(--accent); }
 .list-head .count { margin: 0; }
 .sort { color: var(--ink-3); font-size: 0.9rem; display: inline-flex; align-items: center; gap: 8px; }
 .sort select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 8px; }
+
+.type { font-size: 0.8rem; padding: 2px 9px; border-radius: 999px; background: var(--code-bg); color: var(--ink-2); text-decoration: none; white-space: nowrap; }
+a.type:hover { color: var(--accent); }
+.part-card .hint { font-family: var(--font); }

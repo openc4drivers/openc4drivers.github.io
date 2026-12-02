@@ -23,7 +23,7 @@
       </p>
       <p class="tags">
         {% for c in d.categories %}<a class="chip small" href="{{ url('categories/' ~ c ~ '/') }}" style="--wire: {{ wire(c) }}"><span class="swatch"></span>{{ c|cat_name }}</a>{% endfor %}
-        {% for p in d.proxies %}<a class="proxy" href="{{ url('proxies/' ~ p ~ '/') }}">{{ p }}</a>{% endfor %}
+        {% for t in d.types %}<a class="type" href="{{ url('types/' ~ t.slug ~ '/') }}">{{ t.label }}</a>{% endfor %}
         {{ badges({'channel': latest.channel}) }}
       </p>
     </div>
@@ -45,7 +45,7 @@
         {% for p in family_parts %}
           <li>
             {% if p.n == 1 %}
-            <a class="part-card" href="{{ url('drivers/' ~ p.id ~ '/') }}">{{ icon(p.members[0], url) }}<span><strong>{{ p.name }}</strong>{% if p.members[0].proxies %}<span class="hint">{{ p.members[0].proxies|join(', ') }}</span>{% endif %}</span></a>
+            <a class="part-card" href="{{ url('drivers/' ~ p.id ~ '/') }}">{{ icon(p.members[0], url) }}<span><strong>{{ p.name }}</strong>{% if p.members[0].types %}<span class="hint">{{ p.members[0].types|map(attribute='label')|join(', ') }}</span>{% endif %}</span></a>
             {% else %}
             <div class="part-card variants">{{ icon(p.members[0], url) }}<span><strong>{{ p.name }}</strong>
               <span class="variant-links">{% for m in p.members %}<a href="{{ url('drivers/' ~ m.id ~ '/') }}">{{ m.short | replace(p.name, '') | trim | replace('(', '') | replace(')', '') }}</a>{% endfor %}</span></span></div>
@@ -115,7 +115,7 @@
           <dt>Driver version</dt><dd>{{ d.version if d.version is not none else '–' }} <span class="hint">(the <code>&lt;version&gt;</code> in driver.xml; Composer offers an update when it goes up)</span></dd>
           <dt>Control</dt><dd><code>{{ d.control or '–' }}</code></dd>
           {% if d.driver_type %}<dt>Driver type</dt><dd><code>{{ d.driver_type }}</code></dd>{% endif %}
-          <dt>Proxies</dt><dd>{% for p in d.proxies %}<a class="proxy" href="{{ url('proxies/' ~ p ~ '/') }}">{{ p }}</a> {% else %}None (a driver without a proxy){% endfor %}</dd>
+          <dt>Proxies</dt><dd>{% for p in d.proxies %}<code class="proxy">{{ p }}</code> {% else %}None{% endfor %}</dd>
           {% if d.capabilities %}<dt>Capabilities</dt><dd class="caps">{% for c in d.capabilities %}<code>{{ c }}</code> {% endfor %}</dd>{% endif %}
           <dt>Created</dt><dd>{{ d.created or '–' }}</dd>
           <dt>Modified</dt><dd>{{ d.modified or '–' }}</dd>
