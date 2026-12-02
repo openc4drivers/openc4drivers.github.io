@@ -300,3 +300,12 @@ a.part-card:hover { border-color: var(--accent); }
 .family-grid strong { font-weight: 600; font-size: 0.93rem; }
 
 .doc-pdf { width: 100%; height: 80vh; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+
+.row-sub { display: flex; gap: 12px; align-items: center; }
+.row-by { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.stars { display: inline-flex; align-items: center; gap: 3px; flex: none; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.star-icon { fill: #D29A0A; }
+.list-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 22px 0 8px; }
+.list-head .count { margin: 0; }
+.sort { color: var(--ink-3); font-size: 0.9rem; display: inline-flex; align-items: center; gap: 8px; }
+.sort select { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 8px; }

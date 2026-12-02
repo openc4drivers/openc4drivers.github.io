@@ -90,7 +90,7 @@ def row(d: dict, repos: dict) -> dict:
         "license": r["license"], "encrypted": d.get("encrypted", False),
         "icon": f"drivers/{d['id']}/{d['icon']}" if d.get("icon") else None,
         "description": r.get("description") or "", "retired": d.get("retired", False),
-        "download": latest["url"], "size": latest["size"],
+        "download": latest["url"], "size": latest["size"], "stars": r.get("stars", 0),
     }
 
 

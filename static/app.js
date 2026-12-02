@@ -43,9 +43,26 @@ document.addEventListener("DOMContentLoaded", () => {
       const p = new URLSearchParams();
       if (q.value) p.set("q", q.value);
       if (active.size) p.set("cat", [...active].join(","));
+      if (sortSel && sortSel.value !== "name") p.set("sort", sortSel.value);
       const qs = p.toString();
       history.replaceState(null, "", qs ? "?" + qs : location.pathname);
     };
+    // sorting reorders the top-level rows; groups move with their parent
+    const sortSel = finder.querySelector("[data-sort]");
+    const list = finder.querySelector("ul.top");
+    const sorters = {
+      name: (a, b) => a.dataset.name.localeCompare(b.dataset.name),
+      stars: (a, b) => (Number(b.dataset.stars) - Number(a.dataset.stars)) || sorters.name(a, b),
+      updated: (a, b) => b.dataset.updated.localeCompare(a.dataset.updated) || sorters.name(a, b),
+    };
+    const sortRows = () => {
+      const key = sorters[sortSel.value] ? sortSel.value : "name";
+      [...tops].sort(sorters[key]).forEach(r => list.appendChild(r));
+    };
+    sortSel.value = params.get("sort") || "name";
+    sortSel.addEventListener("change", () => { sortRows(); apply(); });
+    sortRows();
+
     q.addEventListener("input", apply);
     chips.forEach(c => c.addEventListener("click", () => {
       const k = c.dataset.cat;

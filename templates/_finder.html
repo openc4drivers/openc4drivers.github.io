@@ -7,7 +7,16 @@
   <div class="chips" role="group" aria-label="Filter by category">
     {% for c, rs in cats %}{{ wire_chip(c, rs|length, url, button=True) }}{% endfor %}
   </div>
-  <p class="count" aria-live="polite"><span data-count>{{ rows|length }}</span> drivers</p>
+  <div class="list-head">
+    <p class="count" aria-live="polite"><span data-count>{{ rows|length }}</span> drivers</p>
+    <label class="sort">Sort by
+      <select data-sort>
+        <option value="name">Name</option>
+        <option value="stars">Most stars</option>
+        <option value="updated">Recently updated</option>
+      </select>
+    </label>
+  </div>
   {{ driver_list(rows, url) }}
   <p class="empty" hidden>No driver matches that. Try a manufacturer, a proxy like <code>thermostatV2</code>, or <a href="{{ url('add/') }}">add the driver you're looking for</a>.</p>
 </section>

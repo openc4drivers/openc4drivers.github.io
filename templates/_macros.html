@@ -1,3 +1,7 @@
+{% macro star() -%}
+<svg class="star-icon" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M8 .9l2.1 4.4 4.8.6-3.5 3.3.9 4.8L8 11.7 3.7 14l.9-4.8L1.1 5.9l4.8-.6z"/></svg>
+{%- endmacro %}
+
 {% macro icon(r, url, size='') -%}
 {% if r.icon %}<img class="icon {{ size }}" src="{{ url(r.icon) }}" alt="" loading="lazy">
 {%- else %}<span class="icon mono {{ size }}" style="--wire: {{ wire(r.categories[0] if r.categories else '') }}" aria-hidden="true">{{ (r.name or r.id)[:2] }}</span>{% endif %}
@@ -10,12 +14,12 @@
 {% macro driver_row(r, url, parts=[]) -%}
 <li class="row{% if parts %} family{% endif %}" style="--wire: {{ wire(r.categories[0] if r.categories else '') }}"
     data-search="{{ [r.name, r.filename, r.manufacturer or '', r.model or '', r.owner, r.repo_name, r.description, r.proxies|join(' '), r.categories|join(' ')]|join(' ')|lower }}"
-    data-cats="{{ r.categories|join(' ') }}">
+    data-cats="{{ r.categories|join(' ') }}" data-name="{{ r.name|lower }}" data-stars="{{ r.stars }}" data-updated="{{ r.published }}">
   <a class="row-link" href="{{ url('drivers/' ~ r.id ~ '/') }}">
     {{ icon(r, url) }}
     <span class="row-title">
       <span class="row-name">{{ r.name }}</span>
-      <span class="row-sub">{% if r.manufacturer and r.manufacturer != r.owner %}{{ r.manufacturer }}, {% endif %}by {{ r.owner }}</span>
+      <span class="row-sub"><span class="row-by">{% if r.manufacturer and r.manufacturer != r.owner %}{{ r.manufacturer }}, {% endif %}by {{ r.owner }}</span>{% if r.stars %}<span class="stars" title="{{ r.stars }} GitHub star{{ 's' if r.stars != 1 }} on {{ r.repo }}">{{ star() }}{{ r.stars }}</span>{% endif %}</span>
     </span>
   </a>
   <span class="row-proxies">{% for p in r.proxies %}<a class="proxy" href="{{ url('proxies/' ~ p ~ '/') }}">{{ p }}</a>{% endfor %}{{ badges(r) }}</span>
