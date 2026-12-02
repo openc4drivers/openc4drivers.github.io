@@ -1,0 +1,6 @@
+repo: mattstein111/control4-frigate
+categories: [cameras, security]
+drivers:
+  - asset: frigate-nvr.c4z
+  - asset: frigate-camera.c4z
+    works_with: [frigate-nvr]
