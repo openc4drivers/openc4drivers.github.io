@@ -276,7 +276,7 @@ def main():
                       or (label == "Contact sensor" and p.startswith("contactsingle_"))})
         site.render(f"types/{slug}/", "facet.html", kind="type", key=slug, title=label, rows=rs, raw=raw)
     site.render("browse/", "browse.html", cats=cat_list, types=proxy_list, owners=owners, by_owner=by_owner)
-    site.render("add/", "add.html", stats=stats)
+    site.render("add/", "add.html", stats=stats, all_cats=list(WIRE), registry_repo=REGISTRY_REPO)
 
     api = OUT / "api" / "v1"
     (api / "drivers").mkdir(parents=True)

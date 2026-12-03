@@ -94,6 +94,17 @@ def parse_form(body: str) -> dict[str, str]:
     return {k: ("" if v == "_No response_" else v) for k, v in fields.items()}
 
 
+def parse_categories(value: str) -> list[str]:
+    """Category names or ids, comma- or newline-separated, any case."""
+    known = {k.lower(): v for k, v in CATEGORIES.items()} | {v: v for v in CATEGORIES.values()}
+    out = []
+    for c in re.split(r"[,\n]", value):
+        slug = known.get(c.strip().lower())
+        if slug and slug not in out:
+            out.append(slug)
+    return out
+
+
 def clean_repo(value: str) -> str | None:
     v = value.strip().removeprefix("https://github.com/").removesuffix(".git").strip("/")
     return v if REPO_RE.match(v) else None
@@ -338,7 +349,7 @@ def add_web(form: dict, report: Report) -> Report:
     if lic and not re.match(r"^[A-Za-z0-9.+-]{1,40}$", lic):
         report.add(FAIL, "Give the license as an SPDX name like `MIT` or `GPL-3.0-only`.")
         return report
-    cats = [CATEGORIES[c.strip()] for c in form.get("Categories", "").split(",") if c.strip() in CATEGORIES]
+    cats = parse_categories(form.get("Categories", ""))
     entry = {"key": key, "name": name[:100], "author": author[:100], "license": lic or None,
              "categories": cats or ["utility"], "drivers": [{"url": x} for x in links[:50]],
              **{k: v or None for k, v in fields.items()}}
@@ -367,7 +378,7 @@ def cmd_add(a) -> Report:
     if not all(GLOB_RE.match(g) for g in globs):
         report.add(FAIL, "File names must end in `.c4z` (wildcards like `*.c4z` are fine).")
         return report
-    cats = [CATEGORIES[c.strip()] for c in form.get("Categories", "").split(",") if c.strip() in CATEGORIES]
+    cats = parse_categories(form.get("Categories", ""))
     logo = form.get("Logo (optional)", "").strip()
     if logo and not re.match(r"^https://[^\s\"'<>]{1,400}$", logo):
         report.add(FAIL, "The logo must be an https:// link to a PNG, JPEG or WebP image.")

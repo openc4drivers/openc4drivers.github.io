@@ -7,26 +7,26 @@ body:
     attributes:
       value: A check runs on your latest release and replies here. If it passes, a pull request adds your entry.
   - type: input
-    id: repo
+    id: repository
     attributes:
       label: GitHub repository
       placeholder: owner/repo
     validations: { required: true }
   - type: input
-    id: assets
+    id: c4z_files
     attributes:
       label: .c4z files
       description: Which release files to list, comma-separated. Wildcards work. Leave empty for every .c4z.
       placeholder: "*.c4z"
-  - type: dropdown
-    id: categories
+  - type: input
+    id: driver_categories
     attributes:
       label: Categories
-      multiple: true
-      options: [Lighting, Audio & video, Climate, Security, Sensors, Integration, Utility, Power, Navigator UI, Cameras, I/O modules, Shades, Home Assistant]
+      description: "Comma-separated, from: Lighting, Audio & video, Climate, Security, Sensors, Integration, Utility, Power, Navigator UI, Cameras, I/O modules, Shades, Home Assistant"
+      placeholder: Lighting, Integration
     validations: { required: true }
   - type: input
-    id: logo
+    id: logo_url
     attributes:
       label: Logo (optional)
       description: An https link to a PNG, JPEG or WebP. Used for drivers whose .c4z has no icon.

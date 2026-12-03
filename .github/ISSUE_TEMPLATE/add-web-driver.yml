@@ -7,51 +7,51 @@ body:
     attributes:
       value: A check downloads each file and replies here. If it passes, a pull request adds your entry. When a link starts serving a new file, the registry lists it as a new version.
   - type: input
-    id: name
+    id: project_name
     attributes:
       label: Project name
     validations: { required: true }
   - type: input
-    id: author
+    id: project_author
     attributes:
       label: Author
       description: You, or whoever wrote the drivers.
     validations: { required: true }
   - type: input
-    id: homepage
+    id: project_page
     attributes:
       label: Project page
       description: Where people read about the drivers, as an https link.
     validations: { required: true }
   - type: textarea
-    id: links
+    id: download_links
     attributes:
       label: Driver download links
       description: One https link per line, each straight to a .c4z file. Use links that always serve the newest file.
     validations: { required: true }
   - type: input
-    id: source
+    id: source_url
     attributes:
       label: Source code (optional)
   - type: input
-    id: readme
+    id: readme_url
     attributes:
       label: README link (optional)
       description: A raw Markdown or HTML page shown on each driver's page.
   - type: input
-    id: license
+    id: license_name
     attributes:
       label: License (optional)
       placeholder: MIT
-  - type: dropdown
-    id: categories
+  - type: input
+    id: driver_categories
     attributes:
       label: Categories
-      multiple: true
-      options: [Lighting, Audio & video, Climate, Security, Sensors, Integration, Utility, Power, Navigator UI, Cameras, I/O modules, Shades, Home Assistant]
+      description: "Comma-separated, from: Lighting, Audio & video, Climate, Security, Sensors, Integration, Utility, Power, Navigator UI, Cameras, I/O modules, Shades, Home Assistant"
+      placeholder: Lighting, Integration
     validations: { required: true }
   - type: input
-    id: logo
+    id: logo_url
     attributes:
       label: Logo (optional)
       description: An https link to a PNG, JPEG or WebP. Used for drivers whose .c4z has no icon.

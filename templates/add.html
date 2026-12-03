@@ -4,6 +4,52 @@
 <div class="wrap narrow">
   <header class="page-head"><h1>Add a driver</h1>
   <p class="lede">The registry lists open-source drivers from GitHub releases or from fixed download links anywhere else. You keep publishing the way you already do.</p></header>
+  <form class="entry-form" id="entry-form" data-issues="{{ issues }}" data-repo="{{ registry_repo }}" novalidate>
+    <fieldset class="seg" aria-label="Where your drivers are">
+      <legend>Where are your drivers?</legend>
+      <label><input type="radio" name="mode" value="github" checked> In GitHub releases</label>
+      <label><input type="radio" name="mode" value="web"> At download links elsewhere</label>
+    </fieldset>
+
+    <div class="mode" data-mode="github">
+      <label class="field"><span>GitHub repository</span>
+        <input name="repo" placeholder="owner/repo or a github.com link" autocomplete="off" spellcheck="false"></label>
+      <div class="found" id="found" aria-live="polite"></div>
+    </div>
+
+    <div class="mode" data-mode="web" hidden>
+      <div class="pair">
+        <label class="field"><span>Project name</span><input name="name" autocomplete="off"></label>
+        <label class="field"><span>Author</span><input name="author" autocomplete="off"></label>
+      </div>
+      <label class="field"><span>Project page</span><input name="homepage" type="url" placeholder="https://"></label>
+      <label class="field"><span>Driver download links</span>
+        <textarea name="links" rows="3" placeholder="One https link per line, each straight to a .c4z file" spellcheck="false"></textarea>
+        <small>Use links that always serve the newest file. A new file at a link shows up as a new version.</small></label>
+      <div class="pair">
+        <label class="field"><span>Source code <em>optional</em></span><input name="source" type="url" placeholder="https://"></label>
+        <label class="field"><span>License <em>optional</em></span><input name="license" placeholder="MIT"></label>
+      </div>
+      <label class="field"><span>README link <em>optional</em></span><input name="readme" type="url" placeholder="A raw Markdown or HTML page"></label>
+    </div>
+
+    <fieldset class="cats">
+      <legend>Categories</legend>
+      {% for c in all_cats %}<label class="chip" style="--wire: {{ wire(c) }}"><input type="checkbox" name="cat" value="{{ c|cat_name }}" data-slug="{{ c }}"><span class="swatch"></span>{{ c|cat_name }}</label>{% endfor %}
+    </fieldset>
+    <label class="field"><span>Logo <em>optional</em></span><input name="logo" type="url" placeholder="https:// link to a PNG, JPEG or WebP, for drivers without an icon"></label>
+
+    <div class="submit-row">
+      <a class="btn-primary" id="open-issue" href="{{ issues }}?template=add-driver.yml" aria-disabled="true">Open the issue on GitHub</a>
+      <p class="hint" id="form-hint">Fill in the form and GitHub opens with everything filled in. Submit it there, and a check replies within a few minutes.</p>
+    </div>
+    <details class="yaml-preview">
+      <summary>Or add the entry file in a pull request</summary>
+      <p class="hint">Save this as <code id="yaml-path">registry/owner/repo.yml</code>.</p>
+      <pre><code id="yaml-out"></code></pre>
+    </details>
+  </form>
+
   <div class="prose">
     <h2>What gets listed</h2>
     <ul>
@@ -43,3 +89,4 @@ jobs:
   </div>
 </div>
 {% endblock %}
+{% block scripts %}<script src="{{ url('static/add.js') }}" defer></script>{% endblock %}
