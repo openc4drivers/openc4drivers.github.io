@@ -44,6 +44,11 @@ RULE_KEYS = {"asset", "works_with", "requires", "logo"}
 WEB_KEYS = {"name", "author", "author_url", "homepage", "description", "readme", "issues", "source",
             "license", "categories", "drivers", "requires", "logo"}
 WEB_RULE_KEYS = {"url", "file", "works_with", "requires", "logo"}
+# entries for drivers uploaded to the registry: registry/<author>/<name>/entry.yml beside the files
+UPLOAD_KEYS = WEB_KEYS
+UPLOAD_RULE_KEYS = {"file", "works_with", "requires", "logo"}
+UPLOAD_FILES = {"entry.yml", "README.md"}
+MAX_UPLOAD = 25 * 1024 * 1024
 URL_RE = re.compile(r"^https://[^\s\"'<>]{1,400}$")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,60}$")
 PUBLISHED_INDEX = os.environ.get("REGISTRY_INDEX_URL", "https://openc4drivers.github.io/api/v1/index.json")
@@ -396,9 +401,69 @@ def cmd_add(a) -> Report:
     return report
 
 
+def check_upload(folder: Path, report: Report) -> None:
+    rel = folder.relative_to(ROOT / "registry").as_posix()
+    entry = folder / "entry.yml"
+    if not entry.exists():
+        report.add(FAIL, f"`registry/{rel}/` needs an `entry.yml` beside the .c4z files.")
+        return
+    if (ROOT / "registry" / f"{rel}.yml").exists():
+        report.add(FAIL, f"`registry/{rel}.yml` already exists. Use one or the other.")
+    data = yaml.safe_load(entry.read_text()) or {}
+    extra = set(data) - UPLOAD_KEYS
+    if extra:
+        report.add(FAIL, f"Unknown keys in entry.yml: {', '.join(sorted(extra))}.")
+    if not data.get("name"):
+        report.add(FAIL, "`name:` is missing from entry.yml.")
+    for k in ("homepage", "readme", "issues", "source", "author_url"):
+        if data.get(k) and not URL_RE.match(str(data[k])):
+            report.add(FAIL, f"`{k}:` must be an https link.")
+    for rule in data.get("drivers") or []:
+        if not isinstance(rule, dict) or set(rule) - UPLOAD_RULE_KEYS or not (folder / str(rule.get("file"))).is_file():
+            report.add(FAIL, f"Bad driver rule (each `file:` must name a .c4z in the folder): {rule}")
+    validate_common(data, report)
+    others = [p.name for p in folder.iterdir() if p.name not in UPLOAD_FILES and p.suffix != ".c4z"]
+    if others:
+        report.add(FAIL, f"Only entry.yml, README.md and .c4z files belong in the folder, not: {', '.join(sorted(others))}.")
+    files = sorted(folder.glob("*.c4z"))
+    if not files:
+        report.add(FAIL, "No .c4z file is uploaded.")
+    if data.get("license"):
+        report.add(PASS, f"License: {data['license']}.")
+    else:
+        report.add(WARN, "No license given. Naming one (MIT, Apache-2.0, GPL…) in entry.yml lets others reuse the driver.")
+    taken = published_ids()
+    with tempfile.TemporaryDirectory() as tmp:
+        for f in files:
+            if f.stat().st_size > MAX_UPLOAD:
+                report.add(FAIL, f"`{f.name}` is larger than 25 MB.")
+                continue
+            report.add(PASS, f"`{f.name}` uploaded.")
+            path = Path(tmp) / f.name
+            shutil.copyfile(f, path)
+            check_file(path, f.name, rel, taken, report)
+
+
 def cmd_check(a) -> Report:
     report = Report("Registry entry check")
+    folders = []
     for f in a.files:
+        parts = Path(f).parts
+        if len(parts) >= 4 and parts[0] == "registry":
+            folder = ROOT / "registry" / parts[1] / parts[2]
+            if len(parts) > 4:
+                report.add(FAIL, f"`{f}`: uploaded files go straight into `registry/{parts[1]}/{parts[2]}/`.")
+            elif folder not in folders and folder.is_dir():
+                folders.append(folder)
+            elif not folder.is_dir() and folder not in folders:
+                folders.append(folder)
+                report.add(PASS, f"`registry/{parts[1]}/{parts[2]}/` removed.")
+    for folder in folders:
+        if folder.is_dir():
+            check_upload(folder, report)
+    for f in a.files:
+        if len(Path(f).parts) != 3:
+            continue  # upload folders were checked above
         p = (ROOT / f).resolve()
         if not p.is_relative_to(ROOT / "registry") or p.suffix != ".yml":
             continue

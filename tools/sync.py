@@ -36,6 +36,7 @@ API = "https://api.github.com"
 PUBLISHED_INDEX = os.environ.get("REGISTRY_INDEX_URL",
                                  "https://openc4drivers.github.io/api/v1/index.json")
 UA = "openc4drivers-registry"
+REGISTRY_REPO = os.environ.get("GITHUB_REPOSITORY", "openc4drivers/openc4drivers.github.io")
 
 MAX_MEMBERS = 4000
 MAX_UNZIPPED = 200 * 1024 * 1024
@@ -419,14 +420,137 @@ def readme_from_url(url: str) -> str | None:
     return clean_html(rewrite_urls(html, resolve, resolve))
 
 
+# ---------------------------------------------------------------- drivers uploaded to the registry
+
+def _git(*args: str, binary: bool = False):
+    r = subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, check=False)
+    if r.returncode:
+        return None
+    return r.stdout if binary else r.stdout.decode()
+
+
+def upload_history(path: Path) -> list[dict]:
+    """Each commit that changed an uploaded file is a version, newest first, with a download
+    link pinned to that commit. A file not committed yet (a local test) gets no link."""
+    rel = path.relative_to(ROOT).as_posix()
+    out = []
+    for line in (_git("log", "--format=%H %cI", "--", rel) or "").splitlines():
+        sha, when = line.split(" ", 1)
+        blob = (_git("rev-parse", f"{sha}:{rel}") or "").strip()
+        if not blob:
+            continue  # the commit deleted the file
+        cfile = CACHE / "uploads" / f"{blob}.c4z"
+        if not cfile.exists():
+            data = _git("cat-file", "blob", blob, binary=True)
+            cfile.parent.mkdir(parents=True, exist_ok=True)
+            cfile.write_bytes(data)
+        out.append({"commit": sha, "published": when, "path": cfile,
+                    "url": f"https://raw.githubusercontent.com/{REGISTRY_REPO}/{sha}/{rel}"})
+    committed = out[0]["path"].read_bytes() if out else None
+    if committed != path.read_bytes():
+        out.insert(0, {"commit": None, "published": _now(), "path": path, "url": None})
+    return out
+
+
+def _driver_version(path: Path):
+    try:
+        with zipfile.ZipFile(path) as z:
+            return _text(ET.fromstring(z.read("driver.xml")), "version")
+    except (KeyError, zipfile.BadZipFile, ET.ParseError):
+        return None
+
+
+def collect_upload(e: dict, repos, drivers, owners, problems, jobs) -> None:
+    key, folder = e["_key"], e["_upload_dir"]
+    owner = key.split("/")[0]
+    if owner not in owners:
+        owners[owner] = {"login": owner, "name": e.get("author"), "avatar": None, "bio": None,
+                         "url": e.get("author_url"), "blog": None, "type": "web"}
+    tree = f"https://github.com/{REGISTRY_REPO}/tree/main/registry/{key}"
+    home = e.get("homepage") or tree
+    repo_rec = {
+        "repo": key, "owner": owner, "name": e.get("name") or key.split("/")[1],
+        "description": e.get("description"), "url": home, "homepage": e.get("homepage"), "stars": 0,
+        "topics": [], "pushed_at": None, "license": e.get("license"), "license_name": e.get("license"),
+        "archived": False, "categories": e.get("categories", []), "entry": e["_file"], "drivers": [],
+        "releases": None, "readme": None, "latest_tag": None, "source": "upload",
+        "host": (urlparse(home).netloc + urlparse(home).path).rstrip("/") if e.get("homepage") else f"registry/{key}",
+        "issues_url": e.get("issues"), "readme_url": f"{tree}/README.md", "source_url": e.get("source") or tree,
+    }
+    repos[key] = repo_rec
+    if e.get("logo"):
+        try:
+            repo_rec["logo"] = "repo-logos/" + write_logo(e["logo"], DATA / "repo-logos", key.replace("/", "__"))
+        except (ValueError, urllib.error.URLError) as ex:
+            problems.append(f"{key}: {ex}")
+    rules = {r["file"]: r for r in e.get("drivers") or [] if r.get("file")}
+    for f in sorted(folder.glob("*.c4z")):
+        rule = rules.get(f.name, {})
+        versions = []
+        hist = upload_history(f)
+        for h in hist:
+            v = _driver_version(h["path"])
+            data = h["path"].read_bytes()
+            versions.append({
+                "tag": None, "title": None, "channel": "stable", "published": h["published"],
+                "notes_html": "", "url": h["url"], "size": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(), "downloads": None,
+                "release_url": f"https://github.com/{REGISTRY_REPO}/commit/{h['commit']}" if h["commit"] else tree,
+                "extras": [], "_v": v,
+            })
+        for k, v in enumerate(versions):
+            if k:  # the newest version is named after inspection
+                tag = f"v{v['_v']}" if v["_v"] is not None else v["sha256"][:7]
+                if any(x["tag"] == tag for x in versions[:k]):
+                    tag += f" ({v['sha256'][:7]})"
+                v["tag"] = v["title"] = tag
+        for v in versions:
+            v.pop("_v")
+        d = {
+            "id": None, "filename": f.name, "repo": key, "owner": owner,
+            "categories": e.get("categories", []), "works_with": rule.get("works_with", []),
+            "requires": rule.get("requires", e.get("requires", [])),
+            "versions": versions, "_path": str(hist[0]["path"]),
+            "_logo": rule.get("logo"), "_logo_fallback": e.get("logo"),
+        }
+        drivers[(key, f.name)] = d
+        jobs.append(d)
+    if not list(folder.glob("*.c4z")):
+        problems.append(f"{key}: no .c4z files uploaded")
+    readme = folder / "README.md"
+    if readme.exists():
+        from markdown_it import MarkdownIt
+        html = MarkdownIt("commonmark").enable(["table", "strikethrough"]).render(readme.read_text(errors="replace"))
+        raw = f"https://raw.githubusercontent.com/{REGISTRY_REPO}/main/registry/{key}/"
+        blob = f"https://github.com/{REGISTRY_REPO}/blob/main/registry/{key}/"
+
+        def resolver(base):
+            def resolve(u: str) -> str | None:
+                if u.startswith("#"):
+                    return u
+                full = urljoin(base, u)
+                return full if full.startswith(("https://", "http://", "mailto:")) else None
+            return resolve
+
+        repo_rec["readme"] = clean_html(rewrite_urls(html, resolver(blob), resolver(raw)))
+
+
 # ---------------------------------------------------------------- sync
 
 def load_registry() -> list[dict]:
     entries = []
-    for p in sorted((ROOT / "registry").glob("*/*.yml")):
-        e = yaml.safe_load(p.read_text())
+    reg = ROOT / "registry"
+    for p in sorted(reg.glob("*/*.yml")):
+        e = yaml.safe_load(p.read_text()) or {}
         e["_file"] = str(p.relative_to(ROOT))
-        e["_key"] = p.relative_to(ROOT / "registry").with_suffix("").as_posix()
+        e["_key"] = p.relative_to(reg).with_suffix("").as_posix()
+        entries.append(e)
+    # uploaded drivers: registry/<author>/<name>/entry.yml next to the .c4z files
+    for p in sorted(reg.glob("*/*/entry.yml")):
+        e = yaml.safe_load(p.read_text()) or {}
+        e["_file"] = str(p.relative_to(ROOT))
+        e["_key"] = p.parent.relative_to(reg).as_posix()
+        e["_upload_dir"] = p.parent
         entries.append(e)
     return entries
 
@@ -547,6 +671,10 @@ def sync(only: set[str] | None) -> None:
     for e in entries:
         full = e.get("repo") or e["_key"]
         if only and full not in only:
+            continue
+        if e.get("_upload_dir"):
+            print(f"· {full} (uploaded)", file=sys.stderr)
+            collect_upload(e, repos, drivers, owners, problems, jobs)
             continue
         if not e.get("repo"):
             print(f"· {full} (web)", file=sys.stderr)

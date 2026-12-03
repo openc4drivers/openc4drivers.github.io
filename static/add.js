@@ -7,11 +7,14 @@ document.addEventListener("DOMContentLoaded", () => {
   const btn = document.getElementById("open-pr");
   const issueLink = document.getElementById("open-issue");
   const newFile = `https://github.com/${form.dataset.repo}/new/main`;
-  const hint = document.getElementById("form-hint");
+  const hints = [...form.querySelectorAll(".form-hint")];
+  const dlEntry = document.getElementById("dl-entry");
+  const openUpload = document.getElementById("open-upload");
+  const uploadPage = `https://github.com/${form.dataset.repo}/upload/main/registry`;
   const found = document.getElementById("found");
   const yamlOut = document.getElementById("yaml-out");
   const yamlPath = document.getElementById("yaml-path");
-  const defaultHint = hint.textContent;
+  const defaultHints = hints.map((h) => h.innerHTML);
   let release = null; // { tag, url, files: [names] } for the GitHub repo typed in
 
   const mode = () => form.querySelector("input[name=mode]:checked").value;
@@ -30,7 +33,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function update() {
     const m = mode();
-    form.querySelectorAll(".mode").forEach((el) => (el.hidden = el.dataset.mode !== m));
+    form.dataset.current = m;
+    form.querySelectorAll(".mode").forEach((el) => (el.hidden = !el.dataset.mode.split(" ").includes(m)));
     const missing = [];
     const p = new URLSearchParams();
     let yaml = [], path = "";
@@ -54,6 +58,16 @@ document.addEventListener("DOMContentLoaded", () => {
       yaml.push(`categories: [${(catSlugs.length ? catSlugs : ["utility"]).join(", ")}]`);
       if (logo) yaml.push(`logo: ${q(logo)}`);
       if (assets.length) yaml.push("drivers:", ...assets.map((a) => `  - asset: ${q(a)}`));
+    } else if (m === "upload") {
+      const name = val("name"), author = val("author"), home = val("homepage");
+      if (!name) missing.push("the project name");
+      if (!author) missing.push("the author");
+      for (const k of ["homepage", "source"]) if (val(k) && !isUrl(val(k))) missing.push(`a ${k === "homepage" ? "project page" : k} link that starts with https://`);
+      path = `registry/${slug(author) || "author"}/${slug(name) || "name"}/entry.yml`;
+      for (const k of ["name", "author", "homepage", "source", "license"]) if (val(k)) yaml.push(`${k}: ${q(val(k))}`);
+      yaml.push(`categories: [${(catSlugs.length ? catSlugs : ["utility"]).join(", ")}]`);
+      if (logo) yaml.push(`logo: ${q(logo)}`);
+      openUpload.href = `${uploadPage}/${slug(author) || "author"}/${slug(name) || "name"}`;
     } else {
       const name = val("name"), author = val("author"), home = val("homepage"), ls = links();
       if (!name) missing.push("the project name");
@@ -81,9 +95,12 @@ document.addEventListener("DOMContentLoaded", () => {
     const text = yaml.join("\n") + "\n";
     btn.href = `${newFile}?filename=${encodeURIComponent(path)}&value=${encodeURIComponent(text)}`;
     issueLink.href = `${issues}?${p}`;
-    btn.setAttribute("aria-disabled", String(!ready));
-    btn.classList.toggle("disabled", !ready);
-    hint.textContent = ready ? defaultHint : `Still needed: ${missing.join(", ")}.`;
+    for (const b of [btn, dlEntry, openUpload]) {
+      b.setAttribute("aria-disabled", String(!ready));
+      b.classList.toggle("disabled", !ready);
+    }
+    dlEntry.href = `data:text/yaml;charset=utf-8,${encodeURIComponent(text)}`;
+    hints.forEach((h, i) => (ready ? (h.innerHTML = defaultHints[i]) : (h.textContent = `Still needed: ${missing.join(", ")}.`)));
     yamlPath.textContent = path;
     yamlOut.textContent = text;
   }
@@ -133,6 +150,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   form.addEventListener("change", update);
   form.addEventListener("submit", (e) => e.preventDefault());
-  btn.addEventListener("click", (e) => { if (btn.getAttribute("aria-disabled") === "true") e.preventDefault(); });
+  for (const b of [btn, dlEntry, openUpload])
+    b.addEventListener("click", (e) => { if (b.getAttribute("aria-disabled") === "true") e.preventDefault(); });
   update();
 });

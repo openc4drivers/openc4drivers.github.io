@@ -9,6 +9,7 @@
       <legend>Where are your drivers?</legend>
       <label><input type="radio" name="mode" value="github" checked> In GitHub releases</label>
       <label><input type="radio" name="mode" value="web"> At download links elsewhere</label>
+      <label><input type="radio" name="mode" value="upload"> I'll upload the .c4z files</label>
     </fieldset>
 
     <div class="mode" data-mode="github">
@@ -17,19 +18,25 @@
       <div class="found" id="found" aria-live="polite"></div>
     </div>
 
-    <div class="mode" data-mode="web" hidden>
+    <div class="mode" data-mode="web upload" hidden>
       <div class="pair">
         <label class="field"><span>Project name</span><input name="name" autocomplete="off"></label>
         <label class="field"><span>Author</span><input name="author" autocomplete="off"></label>
       </div>
-      <label class="field"><span>Project page</span><input name="homepage" type="url" placeholder="https://"></label>
+      <label class="field"><span>Project page <em class="when-upload">optional</em></span><input name="homepage" type="url" placeholder="https://"></label>
+    </div>
+    <div class="mode" data-mode="web" hidden>
       <label class="field"><span>Driver download links</span>
         <textarea name="links" rows="3" placeholder="One https link per line, each straight to a .c4z file" spellcheck="false"></textarea>
         <small>Use links that always serve the newest file. A new file at a link shows up as a new version.</small></label>
+    </div>
+    <div class="mode" data-mode="web upload" hidden>
       <div class="pair">
         <label class="field"><span>Source code <em>optional</em></span><input name="source" type="url" placeholder="https://"></label>
         <label class="field"><span>License <em>optional</em></span><input name="license" placeholder="MIT"></label>
       </div>
+    </div>
+    <div class="mode" data-mode="web" hidden>
       <label class="field"><span>README link <em>optional</em></span><input name="readme" type="url" placeholder="A raw Markdown or HTML page"></label>
     </div>
 
@@ -39,16 +46,24 @@
     </fieldset>
     <label class="field"><span>Logo <em>optional</em></span><input name="logo" type="url" placeholder="https:// link to a PNG, JPEG or WebP, for drivers without an icon"></label>
 
-    <div class="submit-row">
+    <div class="submit-row mode" data-mode="github web">
       <a class="btn-primary" id="open-pr" href="https://github.com/{{ registry_repo }}/new/main" aria-disabled="true">Open a pull request on GitHub</a>
-      <p class="hint" id="form-hint">GitHub opens with your entry file written. Click <strong>Commit changes</strong>, then <strong>Create pull request</strong>. A check runs on it and a maintainer merges it.</p>
+      <p class="hint form-hint">GitHub opens with your entry file written. Click <strong>Commit changes</strong>, then <strong>Create pull request</strong>. A check runs on it and a maintainer merges it.</p>
+    </div>
+    <div class="submit-row mode" data-mode="upload" hidden>
+      <ol class="upload-steps">
+        <li><a class="btn-primary" id="dl-entry" href="#" download="entry.yml" aria-disabled="true">Download entry.yml</a></li>
+        <li><a class="btn-secondary" id="open-upload" href="https://github.com/{{ registry_repo }}/upload/main/registry" aria-disabled="true">Open GitHub's upload page</a>
+          <span class="hint">Drag in <code>entry.yml</code>, your <code>.c4z</code> files and a <code>README.md</code> if you have one. Then click <strong>Commit changes</strong> and <strong>Create pull request</strong>.</span></li>
+      </ol>
+      <p class="hint form-hint">A check runs on the pull request and a maintainer merges it. To publish a new version later, upload the new file with the same name to the same folder; each upload is kept as a version. Files can be up to 25 MB.</p>
     </div>
     <details class="yaml-preview">
       <summary>See the entry file</summary>
       <p class="hint"><code id="yaml-path">registry/owner/repo.yml</code></p>
       <pre><code id="yaml-out"></code></pre>
     </details>
-    <p class="hint alt-route">Rather not fork? <a id="open-issue" href="{{ issues }}?template=add-driver.yml">Open an issue instead</a> and a pull request is made for you.</p>
+    <p class="hint alt-route mode" data-mode="github web">Rather not fork? <a id="open-issue" href="{{ issues }}?template=add-driver.yml">Open an issue instead</a> and a pull request is made for you.</p>
   </form>
 
   <div class="prose">
@@ -57,10 +72,10 @@
       <li>A public GitHub repository with the driver's source.</li>
       <li>A GitHub release with one or more <code>.c4z</code> files attached. Each file becomes a driver page.</li>
     </ul>
-    <p>Hosted somewhere else, like GitLab, Bitbucket or your own site? Any https link that serves a <code>.c4z</code> works. Use a link that always points at the newest file.</p>
+    <p>Hosted somewhere else, like GitLab, Bitbucket or your own site? Any https link that serves a <code>.c4z</code> works. Use a link that always points at the newest file. Or upload the <code>.c4z</code> files to the registry itself.</p>
     <h2>How to submit</h2>
     <ol>
-      <li>Fill in the form above. It opens a pull request on GitHub with your entry file, <code>registry/&lt;owner&gt;/&lt;name&gt;.yml</code>, already written.</li>
+      <li>Fill in the form above. It opens a pull request on GitHub with your entry file, <code>registry/&lt;owner&gt;/&lt;name&gt;.yml</code>, already written. If you upload your <code>.c4z</code> files instead, they go in <code>registry/&lt;author&gt;/&lt;name&gt;/</code> with an <code>entry.yml</code>.</li>
       <li>A check downloads your drivers and reports on the pull request.</li>
       <li>A maintainer merges it.</li>
       <li>From then on, new versions show up here within half an hour.</li>

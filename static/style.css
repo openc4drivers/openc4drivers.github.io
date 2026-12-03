@@ -356,3 +356,11 @@ a.type:hover { color: var(--accent); }
 .submit-row .hint { margin: 0; }
 .yaml-preview summary { cursor: pointer; color: var(--ink-2); font-size: 0.92rem; }
 .yaml-preview pre { background: var(--code-bg); border-radius: 8px; padding: 12px 14px; overflow-x: auto; font-size: 0.82rem; margin: 8px 0 0; }
+.entry-form:not([data-current="upload"]) .when-upload { display: none; }
+.upload-steps { margin: 0; padding-left: 1.4em; display: grid; gap: 12px; }
+.upload-steps li::marker { color: var(--ink-3); font-weight: 650; }
+.upload-steps .btn-primary, .upload-steps .btn-secondary { display: inline-block; padding: 10px 18px; margin-right: 10px; vertical-align: middle; }
+.upload-steps .hint { display: block; margin-top: 6px; }
+.btn-secondary { border: 1px solid var(--accent); color: var(--accent); border-radius: 8px; text-decoration: none; font-weight: 650; }
+.btn-secondary:hover { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.btn-secondary.disabled { opacity: .45; cursor: not-allowed; }
