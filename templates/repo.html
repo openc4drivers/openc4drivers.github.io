@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import driver_list, avatar %}
+{% from "_macros.html" import driver_list, avatar, star_button %}
 {% block title %}{{ r.repo }} – {% endblock %}
 {% block main %}
 <div class="wrap">
@@ -9,7 +9,8 @@
     <div>
       <h1>{{ r.name }}</h1>
       {% if r.description %}<p class="lede">{{ r.description }}</p>{% endif %}
-      <p class="repo-facts"><a href="{{ r.url }}">{{ r.host }}</a> {% if r.source_url %}<a href="{{ r.source_url }}">Source</a> {% endif %}{% if r.license %}<span>{{ r.license }}</span>{% endif %} {% if r.source == 'github' %}<span>{{ r.stars }} stars</span> <span>{{ r.releases }} releases</span>{% if r.latest_tag %} <span>latest {{ r.latest_tag }}</span>{% endif %}{% endif %}</p>
+      <p class="repo-facts"><a href="{{ r.url }}">{{ r.host }}</a> {% if r.source_url %}<a href="{{ r.source_url }}">Source</a> {% endif %}{% if r.license %}<span>{{ r.license }}</span>{% endif %} {% if r.source == 'github' %}<span>{{ r.releases }} releases</span>{% if r.latest_tag %} <span>latest {{ r.latest_tag }}</span>{% endif %}{% endif %}</p>
+      {% if r.source == 'github' %}<p class="repo-star">{{ star_button(r) }}</p>{% endif %}
     </div>
   </header>
   {% if rows %}

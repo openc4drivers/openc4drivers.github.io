@@ -473,7 +473,7 @@ def collect_upload(e: dict, repos, drivers, owners, problems, jobs) -> None:
         "description": e.get("description"), "url": home, "homepage": e.get("homepage"), "stars": 0,
         "topics": [], "pushed_at": None, "license": e.get("license"), "license_name": e.get("license"),
         "archived": False, "categories": e.get("categories", []), "entry": e["_file"], "drivers": [],
-        "releases": None, "readme": None, "latest_tag": None, "source": "upload",
+        "releases": None, "readme": None, "latest_tag": None, "source": "upload", "group": e.get("group"),
         "host": (urlparse(home).netloc + urlparse(home).path).rstrip("/") if e.get("homepage") else f"registry/{key}",
         "issues_url": e.get("issues"), "readme_url": f"{tree}/README.md", "source_url": e.get("source") or tree,
     }
@@ -613,7 +613,7 @@ def collect_web(e: dict, prev: dict, repos, drivers, owners, problems, jobs) -> 
         "description": e.get("description"), "url": home, "homepage": home, "stars": 0,
         "topics": [], "pushed_at": None, "license": e.get("license"), "license_name": e.get("license"),
         "archived": False, "categories": e.get("categories", []), "entry": e["_file"], "drivers": [],
-        "releases": None, "readme": None, "latest_tag": None, "source": "web",
+        "releases": None, "readme": None, "latest_tag": None, "source": "web", "group": e.get("group"),
         "host": (urlparse(home).netloc + urlparse(home).path).rstrip("/"),
         "issues_url": e.get("issues"), "readme_url": e.get("readme"), "source_url": e.get("source"),
     }
@@ -672,6 +672,8 @@ def fetch_catalog_file(url: str, sha256: str) -> Path:
     dest = CACHE / "catalog" / f"{sha256}.c4z"
     if dest.exists():
         return dest
+    if not url:
+        raise ValueError("the catalog no longer offers this version")
     host = urlparse(url).netloc
     if host in blocked_hosts:
         raise Blocked(url)
@@ -701,7 +703,7 @@ def _markdown(text: str, base: str) -> str:
     return clean_html(rewrite_urls(html, resolve, resolve))
 
 
-def collect_catalog(e: dict, repos, drivers, owners, problems, jobs) -> None:
+def collect_catalog(e: dict, prev: dict, repos, drivers, owners, problems, jobs) -> None:
     """A whole site's driver catalog (JSON) from one entry: each catalog item becomes a project,
     each of its versions a version, and its .c4z files drivers. New items show up on the next sync."""
     key = e["_key"]
@@ -721,6 +723,8 @@ def collect_catalog(e: dict, repos, drivers, owners, problems, jobs) -> None:
     cmap = e.get("category_map") or {}
     overrides = e.get("overrides") or {}
     skip = set(e.get("skip") or [])
+    old = {(d["repo"], d["filename"]): d["versions"] for d in prev.get("drivers", [])
+           if d.get("repo", "").startswith(owner + "/")}
     for item in items:
         try:
             slug = str(item["slug"])
@@ -747,7 +751,7 @@ def collect_catalog(e: dict, repos, drivers, owners, problems, jobs) -> None:
                 "topics": [], "pushed_at": versions[0].get("published") if versions else None,
                 "license": e.get("license"), "license_name": e.get("license"),
                 "archived": bool(item.get("archived")), "categories": cats, "entry": e["_file"],
-                "drivers": [], "releases": None, "readme": readme or None,
+                "drivers": [], "releases": None, "readme": readme or None, "group": e.get("group", True),
                 "latest_tag": f"v{versions[0]['version']}" if versions else None, "source": "catalog",
                 "host": (urlparse(page).netloc + urlparse(page).path).rstrip("/"),
                 "issues_url": e.get("issues"), "readme_url": page, "source_url": e.get("source"),
@@ -769,6 +773,13 @@ def collect_catalog(e: dict, repos, drivers, owners, problems, jobs) -> None:
                                    if str(x.get("originalName", "")).lower().endswith((".zip", ".pdf"))],
                         "_role": f.get("role"), "_driver_version": f.get("driverVersion"),
                     })
+                # versions the catalog no longer lists stay in the history, without a download
+                have = {v["sha256"] for v in vs}
+                for v in old.get((ikey, name), []):
+                    if v.get("sha256") and v["sha256"] not in have:
+                        vs.append(dict(v, url=None, extras=[]))
+                        have.add(v["sha256"])
+                vs.sort(key=lambda v: v.get("published") or "", reverse=True)
                 if not vs:
                     continue
                 d = {
@@ -802,7 +813,9 @@ def sync(only: set[str] | None) -> None:
             continue
         if e.get("catalog"):
             print(f"· {full} (catalog)", file=sys.stderr)
-            collect_catalog(e, repos, drivers, owners, problems, jobs)
+            if prev is None:
+                prev = previous_index()
+            collect_catalog(e, prev, repos, drivers, owners, problems, jobs)
             continue
         if not e.get("repo"):
             print(f"· {full} (web)", file=sys.stderr)
@@ -833,7 +846,7 @@ def sync(only: set[str] | None) -> None:
             "license": lic.get("spdx_id") if lic.get("spdx_id") not in (None, "NOASSERTION") else None,
             "license_name": lic.get("name"), "archived": meta.get("archived", False),
             "categories": e.get("categories", []), "entry": e["_file"], "drivers": [],
-            "releases": len(rels), "readme": None, "latest_tag": rels[0]["tag_name"] if rels else None,
+            "releases": len(rels), "readme": None, "group": e.get("group"), "latest_tag": rels[0]["tag_name"] if rels else None,
             "source": "github", "host": f"github.com/{full}", "issues_url": meta["html_url"] + "/issues",
             "readme_url": f"{meta['html_url']}/blob/{rels[0]['tag_name']}/README.md" if rels else None,
         }

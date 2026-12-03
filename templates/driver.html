@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, badges, driver_list %}
+{% from "_macros.html" import icon, badges, driver_list, star_button %}
 {% set latest = d.versions[0] %}
 {% set name = d.name or d.id %}
 {% block title %}{{ name }} – {% endblock %}
@@ -30,7 +30,7 @@
   </header>
 
   {% if family_root %}
-  <p class="part-of"><a href="{{ url('drivers/' ~ family_root.id ~ '/') }}">{{ icon(family_root, url) }}<span>Part of <strong>{{ family_root.name }}</strong>{% if family_root.repo != d.repo %} by {{ family_root.owner }}{% endif %}</span></a></p>
+  <p class="part-of"><a href="{{ url('drivers/' ~ family_root.id ~ '/') }}">{{ icon(family_root, url) }}<span>{% if me.family_via_project and family_root.repo == d.repo %}One of the drivers in <strong>{{ repo.name }}</strong>{% else %}Part of <strong>{{ family_root.name }}</strong>{% endif %}{% if family_root.repo != d.repo %} by {{ family_root.owner }}{% endif %}</span></a></p>
   {% endif %}
   {% if d.retired %}
   <p class="notice">This file is no longer in {{ repo.name }}'s newest release. It was renamed or dropped; see <a href="{{ url('repos/' ~ d.repo ~ '/') }}">the repository's current drivers</a>.</p>
@@ -40,7 +40,7 @@
     <div class="driver-main">
       {% if not family_root and family_parts %}
       <section id="family" class="family-block" aria-labelledby="family-title">
-        <h2 id="family-title">Add-on drivers for {{ name }} <span class="n">{{ family|length }}</span></h2>
+        <h2 id="family-title">{% if me.family_kind == 'more' %}More drivers in {{ repo.name }}{% else %}Add-on drivers for {{ name }}{% endif %} <span class="n">{{ family|length }}</span></h2>
         <ul class="family-grid">
         {% for p in family_parts %}
           <li>
@@ -101,7 +101,7 @@
               {% if loop.first %}<span class="badge ok">Latest</span>{% endif %}
               <time datetime="{{ v.published }}">{{ v.published|date }}</time>
               <span class="version-size">{{ v.size|size }}</span>
-              {% if v.url %}<a class="btn-dl small" href="{{ v.url }}">Download</a>{% else %}<span class="hint">Replaced at its link</span>{% endif %}
+              {% if v.url %}<a class="btn-dl small" href="{{ v.url }}">Download</a>{% elif repo.source == 'catalog' %}<span class="hint">No longer offered</span>{% else %}<span class="hint">Replaced at its link</span>{% endif %}
             </div>
             {% if notes[v.tag] %}
             <details{% if loop.first %} open{% endif %}><summary>Release notes</summary><div class="prose notes">{{ notes[v.tag] }}</div></details>
@@ -161,7 +161,7 @@
       {% endif %}
       {% if family_root and family_parts %}
       <div class="side-block">
-        <h2>More for {{ family_root.name }}</h2>
+        <h2>{% if me.family_via_project and family_root.repo == d.repo %}More in {{ repo.name }}{% else %}More for {{ family_root.name }}{% endif %}</h2>
         <ul class="links">{% for p in family_parts[:10] %}<li><a href="{{ url('drivers/' ~ (p.id if p.n == 1 else family_root.id) ~ '/') }}{{ '' if p.n == 1 else '#family' }}">{{ p.name }}</a>{% if p.n > 1 %} <span class="hint">{{ p.n }} variants</span>{% endif %}</li>{% endfor %}
         {% if family_parts|length > 10 %}<li><a href="{{ url('drivers/' ~ family_root.id ~ '/') }}#family">all add-on drivers</a></li>{% endif %}</ul>
       </div>
@@ -173,9 +173,9 @@
         {% if repo.description %}<p>{{ repo.description }}</p>{% endif %}
         <dl class="mini">
           {% if repo.license %}<dt>License</dt><dd>{{ repo.license }}</dd>{% endif %}
-          {% if repo.source == 'github' %}<dt>Stars</dt><dd>{{ repo.stars }}</dd>
-          <dt>Releases</dt><dd>{{ repo.releases }}</dd>{% endif %}
+          {% if repo.source == 'github' %}<dt>Releases</dt><dd>{{ repo.releases }}</dd>{% endif %}
         </dl>
+        {% if repo.source == 'github' %}{{ star_button(repo) }}{% endif %}
         <p class="side-actions">{% if repo.issues_url %}<a href="{{ repo.issues_url }}">Issues</a> {% endif %}{% if repo.source_url or repo.source == 'github' %}<a href="{{ repo.source_url or repo.url }}">View source</a>{% endif %}</p>
       </div>
 

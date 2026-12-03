@@ -16,6 +16,10 @@
 {% if r.channel and r.channel != 'stable' %}<span class="badge">{{ r.channel }}</span>{% endif %}
 {%- endmacro %}
 
+{% macro star_button(r) -%}
+<a class="star-btn" href="{{ r.url }}" title="Opens {{ r.repo }} on GitHub, where you can star it">{{ star() }}<span>Star on GitHub</span><span class="n">{{ r.stars }}</span></a>
+{%- endmacro %}
+
 {% macro driver_row(r, url, parts=[]) -%}
 <li class="row{% if parts %} family{% endif %}" style="--wire: {{ wire(r.categories[0] if r.categories else '') }}"
     data-search="{{ [r.name, r.filename, r.manufacturer or '', r.model or '', r.owner, r.repo_name, r.description, r.proxies|join(' '), r.types|map(attribute='label')|join(' '), r.categories|join(' ')]|join(' ')|lower }}"
@@ -37,7 +41,7 @@
 {% macro part_list(r, parts, url, limit=6) -%}
 {% set total = parts|sum(attribute='n') %}
 <div class="parts">
-  <span class="parts-label">{{ total }} add-on driver{{ 's' if total != 1 }}</span>
+  <span class="parts-label">{{ total }} {{ 'more' if r.family_kind == 'more' else 'add-on' }} driver{{ 's' if total != 1 }}</span>
   <ul>
   {% for p in parts %}
     <li class="part{% if loop.index > limit %} extra{% endif %}"{% if loop.index > limit %} hidden{% endif %} data-n="{{ p.n }}"

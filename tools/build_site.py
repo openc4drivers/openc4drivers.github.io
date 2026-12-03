@@ -153,25 +153,58 @@ def main():
                   key=lambda r: (-r["stars"], r["name"].lower()))
     rows_by_id = {r["id"]: r for r in rows}
 
-    # families: a driver belongs under the first driver it requires or works with,
-    # followed to the top (HA Light -> HA Coordinator, esphome_fan -> esphome)
-    def family_root(did: str) -> str:
-        seen = {did}
+    def parent_of(did: str) -> str | None:
+        d = drivers[did]
+        nxt = next(iter(d.get("requires") or d.get("works_with") or []), None)
+        return nxt if nxt in rows_by_id and nxt != did else None
+
+    # a project listed as one group: drivers with no parent of their own go under its main driver
+    def main_driver(key: str, r: dict) -> str | None:
+        ids = [i for i in r["drivers"] if i in rows_by_id and parent_of(i) is None]
+        if len(ids) < 2:
+            return None
+        g = r.get("group")
+        named = [i for i in ids if isinstance(g, str) and drivers[i]["filename"] == g]
+        if named:
+            return named[0]
+        # hubs first (controller, gateway…), then the name closest to the project's; the plain
+        # name beats its variants ("Notifications" over "Notifications (Motion)"), then the bigger file
+        words = lambda x: set(re.findall(r"[a-z0-9]+", re.sub(r"\(.*?\)", "", (x or "").lower())))
+        want = words(r["name"]) | words(key.split("/")[-1].replace("-", " "))
+        hub = re.compile(r"\b(controller|coordinator|master|gateway|bridge|hub|server)\b", re.I)
+
+        def rank(i):
+            n = rows_by_id[i]["name"]
+            return (bool(hub.search(re.sub(r"\(.*?\)", "", n))), len(words(n) & want), "(" not in n, rows_by_id[i]["size"] or 0, i)
+
+        return max(ids, key=rank)
+
+    project_main = {k: m for k, r in repos.items() if r.get("group") and (m := main_driver(k, r))}
+
+    # families: a driver belongs under the first driver it requires or works with (or its project's
+    # main driver), followed to the top (HA Light -> HA Coordinator, esphome_fan -> esphome)
+    def family_root(did: str) -> tuple[str, bool]:
+        seen, by_project = {did}, False
         while True:
-            d = drivers[did]
-            nxt = next(iter(d.get("requires") or d.get("works_with") or []), None)
-            if nxt not in rows_by_id or nxt in seen:
-                return did
+            nxt = parent_of(did)
+            if nxt is None:
+                m = project_main.get(drivers[did]["repo"])
+                nxt = m if m and m != did else None
+                by_project = by_project or nxt is not None
+            if nxt is None or nxt in seen:
+                return did, by_project
             seen.add(nxt)
             did = nxt
 
     members = defaultdict(list)
     for r in rows:
-        r["family"] = family_root(r["id"])
+        r["family"], r["family_via_project"] = family_root(r["id"])
         if r["family"] != r["id"]:
             members[r["family"]].append(r)
     for r in rows:
         r["family_size"] = len(members[r["id"]])
+        # siblings in a project are "more drivers"; drivers that need the parent are "add-on drivers"
+        r["family_kind"] = "more" if any(m["family_via_project"] for m in members[r["id"]]) else "addon"
         if not r["icon"] and r["family"] != r["id"]:
             r["icon"] = rows_by_id[r["family"]]["icon"]
 

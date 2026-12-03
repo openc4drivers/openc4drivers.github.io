@@ -99,7 +99,7 @@ jobs:
           gh release create "$GITHUB_REF_NAME" my_driver.c4z --generate-notes
         env: { GH_TOKEN: ${{ '${{' }} github.token }} }</code></pre>
     <h2>Logos and grouping</h2>
-    <p>Your entry in <code>registry/&lt;owner&gt;/&lt;name&gt;.yml</code> can set a <code>logo</code> (a file under <code>logos/</code> or an https link) for drivers without an icon. Drivers that list <code>requires</code> or <code>works_with</code> are grouped under that driver.</p>
+    <p>Your entry in <code>registry/&lt;owner&gt;/&lt;name&gt;.yml</code> can set a <code>logo</code> (a file under <code>logos/</code> or an https link) for drivers without an icon. Drivers that list <code>requires</code> or <code>works_with</code> are grouped under that driver. To show a set of related drivers as one row, add <code>group: true</code>, or <code>group: main.c4z</code> to pick the driver the others are listed under.</p>
     <h2 id="report">Reporting a driver</h2>
     <p>If a driver is broken, malicious, or listed without its author's agreement, open a <a href="{{ issues }}?template=report-driver.yml">Report a driver</a> issue. Reported drivers are hidden until a maintainer reviews them.</p>
   </div>

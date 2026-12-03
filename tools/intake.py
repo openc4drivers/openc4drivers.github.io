@@ -39,16 +39,16 @@ CATEGORIES = {
     "Navigator UI": "ui", "Cameras": "cameras", "I/O modules": "io", "Shades": "shades",
     "Home Assistant": "home-assistant",
 }
-ENTRY_KEYS = {"repo", "categories", "drivers", "requires", "channels", "logo"}
+ENTRY_KEYS = {"repo", "categories", "drivers", "requires", "channels", "logo", "group"}
 RULE_KEYS = {"asset", "works_with", "requires", "logo"}
 # entries for drivers hosted outside GitHub: fixed https links to .c4z files
 WEB_KEYS = {"name", "author", "author_url", "homepage", "description", "readme", "issues", "source",
-            "license", "categories", "drivers", "requires", "logo"}
+            "license", "categories", "drivers", "requires", "logo", "group"}
 WEB_RULE_KEYS = {"url", "file", "works_with", "requires", "logo"}
 # entries for drivers uploaded to the registry: registry/<author>/<name>/entry.yml beside the files
 UPLOAD_KEYS = WEB_KEYS
 CATALOG_KEYS = {"catalog", "page", "author", "author_url", "homepage", "description", "issues", "source",
-                "license", "logo", "categories", "category_map", "overrides", "skip"}
+                "license", "logo", "categories", "category_map", "overrides", "skip", "group"}
 UPLOAD_RULE_KEYS = {"file", "works_with", "requires", "logo"}
 UPLOAD_FILES = {"entry.yml", "README.md"}
 MAX_UPLOAD = 25 * 1024 * 1024
@@ -332,7 +332,7 @@ def check_catalog(key: str, entry: dict, report: Report) -> None:
         report.add(FAIL, f"The catalog didn't load as a JSON list ({ex}).")
         return
     repos, drivers, problems = {}, {}, []
-    sync.collect_catalog(dict(entry, _key=key, _file=f"registry/{key}.yml"), repos, drivers, {}, problems, [])
+    sync.collect_catalog(dict(entry, _key=key, _file=f"registry/{key}.yml"), {}, repos, drivers, {}, problems, [])
     for p in problems:
         report.add(WARN, p)
     if not drivers:
@@ -364,6 +364,9 @@ def check_catalog(key: str, entry: dict, report: Report) -> None:
 
 
 def validate_common(data: dict, report: Report) -> None:
+    g = data.get("group")
+    if g is not None and not (isinstance(g, bool) or (isinstance(g, str) and g.lower().endswith(".c4z") and "/" not in g)):
+        report.add(FAIL, "`group:` is `true` or the file name of the main driver (`main.c4z`).")
     bad = [c for c in data.get("categories", []) if c not in CATEGORIES.values()]
     if bad:
         report.add(FAIL, f"Unknown categories: {', '.join(bad)}. Use: {', '.join(sorted(CATEGORIES.values()))}.")

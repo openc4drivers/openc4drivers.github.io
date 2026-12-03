@@ -1,2 +1,3 @@
 repo: The1TrueJoe/openhc-control4
 categories: [integration, io]
+group: openhc-hc800.c4z  # one row, the other boxes listed under it
