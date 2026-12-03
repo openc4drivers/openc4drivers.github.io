@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check a driver repository for the registry, from an issue form or an entry file.
 
-  intake.py add      --issue-env BODY_VAR       (Add a driver issue)
+  intake.py add      --issue-env BODY_VAR       (Add a driver issues, GitHub or elsewhere)
   intake.py check    registry/owner/repo.yml... (pull requests)
   intake.py write-entry --entry-env ENTRY_VAR   (write the YAML the add check produced)
 
@@ -40,6 +40,12 @@ CATEGORIES = {
 }
 ENTRY_KEYS = {"repo", "categories", "drivers", "requires", "channels", "logo"}
 RULE_KEYS = {"asset", "works_with", "requires", "logo"}
+# entries for drivers hosted outside GitHub: fixed https links to .c4z files
+WEB_KEYS = {"name", "author", "author_url", "homepage", "description", "readme", "issues", "source",
+            "license", "categories", "drivers", "requires", "logo"}
+WEB_RULE_KEYS = {"url", "file", "works_with", "requires", "logo"}
+URL_RE = re.compile(r"^https://[^\s\"'<>]{1,400}$")
+SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,60}$")
 PUBLISHED_INDEX = os.environ.get("REGISTRY_INDEX_URL", "https://openc4drivers.github.io/registry/api/v1/index.json")
 MAX_C4Z = 50 * 1024 * 1024
 
@@ -166,47 +172,121 @@ def check_repo(full: str, entry: dict, report: Report, tag: str | None = None,
             if a["size"] > MAX_C4Z:
                 report.add(FAIL, f"`{a['name']}` is larger than 50 MB.")
                 continue
-            owner_of = taken.get(a["name"])
-            if owner_of and owner_of != full:
-                report.add(WARN, f"`{a['name']}` has the same file name as a driver from {owner_of}. Both are "
-                                 f"listed, but Control4 tells drivers apart by file name, so installing one "
-                                 f"replaces the other. Renaming yours avoids that.")
             path = Path(tmp) / a["name"]
             try:
                 sync.download(a["browser_download_url"], path,
                               (a.get("digest") or "").removeprefix("sha256:") or None)
-                out = Path(tmp) / (a["name"] + ".x")
-                out.mkdir()
-                info = sync.inspect_c4z(path, out)
-            except (ValueError, zipfile.BadZipFile, urllib.error.URLError) as ex:
+            except (ValueError, urllib.error.URLError) as ex:
                 report.add(FAIL, f"`{a['name']}`: {ex}")
                 continue
-            report.drivers.append({"file": a["name"], "name": info.get("name") or "–",
-                                   "version": info.get("version") or "–", "proxies": info["proxies"]})
-            if info["encrypted"]:
-                report.add(WARN, f"`{a['name']}` ships an encrypted driver.lua, so people can't read what it runs.")
-            for issue in info["issues"]:
-                if "encrypted" not in issue:
-                    report.add(WARN, f"`{a['name']}`: {issue}")
-            if not info["encrypted"]:
-                errs = lua_syntax(zipfile.ZipFile(path))
-                for e in errs[:5]:
-                    report.add(FAIL, f"`{a['name']}`: Lua syntax error in {e}")
+            check_file(path, a["name"], full, taken, report)
+
+
+def check_file(path: Path, name: str, key: str, taken: dict, report: Report) -> None:
+    owner_of = taken.get(name)
+    if owner_of and owner_of != key:
+        report.add(WARN, f"`{name}` has the same file name as a driver from {owner_of}. Both are "
+                         f"listed, but Control4 tells drivers apart by file name, so installing one "
+                         f"replaces the other. Renaming yours avoids that.")
+    out = path.parent / (path.name + ".x")
+    out.mkdir(exist_ok=True)
+    try:
+        info = sync.inspect_c4z(path, out)
+    except (ValueError, zipfile.BadZipFile) as ex:
+        report.add(FAIL, f"`{name}`: {ex}")
+        return
+    report.drivers.append({"file": name, "name": info.get("name") or "–",
+                           "version": info.get("version") or "–", "proxies": info["proxies"]})
+    if info["encrypted"]:
+        report.add(WARN, f"`{name}` ships an encrypted driver.lua, so people can't read what it runs.")
+    for issue in info["issues"]:
+        if "encrypted" not in issue:
+            report.add(WARN, f"`{name}`: {issue}")
+    if not info["encrypted"]:
+        for e in lua_syntax(zipfile.ZipFile(path))[:5]:
+            report.add(FAIL, f"`{name}`: Lua syntax error in {e}")
+
+
+def check_web(key: str, entry: dict, report: Report, adding: bool = False) -> None:
+    if adding and (ROOT / "registry" / f"{key}.yml").exists():
+        report.add(FAIL, f"`registry/{key}.yml` already exists. Pick another project name.")
+    try:
+        req = urllib.request.Request(entry["homepage"], headers={"User-Agent": sync.UA})
+        urllib.request.urlopen(req, timeout=30).close()
+        report.add(PASS, f"Project page [{entry['homepage']}]({entry['homepage']}) loads.")
+    except (urllib.error.URLError, TimeoutError, ValueError) as ex:
+        report.add(WARN, f"The project page didn't load for the check ({ex}). Make sure it opens in a browser.")
+    if entry.get("license"):
+        report.add(PASS, f"License: {entry['license']}.")
+    else:
+        report.add(WARN, "No license given. The driver is listed with a link to your file, "
+                         "but naming a license (MIT, Apache-2.0, GPL…) lets others reuse it.")
+    if not entry.get("source"):
+        report.add(WARN, "No link to the source. Unencrypted .c4z files carry their Lua, "
+                         "but a source link helps people contribute.")
+    taken = published_ids()
+    with tempfile.TemporaryDirectory() as tmp:
+        for rule in entry.get("drivers") or []:
+            try:
+                name = sync.web_filename(rule)
+                with urllib.request.urlopen(urllib.request.Request(
+                        rule["url"], headers={"User-Agent": sync.UA}), timeout=120) as r:
+                    body = r.read(MAX_C4Z + 1)
+            except (ValueError, urllib.error.URLError, TimeoutError) as ex:
+                report.add(FAIL, f"`{rule['url']}`: {ex}")
+                continue
+            if len(body) > MAX_C4Z:
+                report.add(FAIL, f"`{name}` is larger than 50 MB.")
+                continue
+            report.add(PASS, f"[{name}]({rule['url']}) downloads.")
+            path = Path(tmp) / name
+            path.write_bytes(body)
+            check_file(path, name, key, taken, report)
+
+
+def validate_web_entry(rel: str, data: dict, report: Report) -> None:
+    extra = set(data) - WEB_KEYS
+    if extra:
+        report.add(FAIL, f"Unknown keys: {', '.join(sorted(extra))}.")
+    if not URL_RE.match(str(data.get("homepage", ""))):
+        report.add(FAIL, "`homepage:` must be an https link to the project page.")
+    for k in ("readme", "issues", "source", "author_url"):
+        if data.get(k) and not URL_RE.match(str(data[k])):
+            report.add(FAIL, f"`{k}:` must be an https link.")
+    rules = data.get("drivers") or []
+    if not rules:
+        report.add(FAIL, "`drivers:` must list at least one `url:` to a .c4z file.")
+    for rule in rules:
+        if not isinstance(rule, dict) or set(rule) - WEB_RULE_KEYS or not URL_RE.match(str(rule.get("url", ""))):
+            report.add(FAIL, f"Bad driver rule: {rule}")
+            continue
+        try:
+            sync.web_filename(rule)
+        except ValueError as ex:
+            report.add(FAIL, str(ex))
 
 
 def validate_entry(path: Path, data: dict, report: Report) -> None:
     rel = path.relative_to(ROOT / "registry").with_suffix("").as_posix()
+    if "repo" not in data:
+        validate_web_entry(rel, data, report)
+        validate_common(data, report)
+        return
     if data.get("repo") != rel:
         report.add(FAIL, f"`repo:` must be `{rel}` to match the file name.")
     extra = set(data) - ENTRY_KEYS
     if extra:
         report.add(FAIL, f"Unknown keys: {', '.join(sorted(extra))}.")
-    bad = [c for c in data.get("categories", []) if c not in CATEGORIES.values()]
-    if bad:
-        report.add(FAIL, f"Unknown categories: {', '.join(bad)}. Use: {', '.join(sorted(CATEGORIES.values()))}.")
     for rule in data.get("drivers") or []:
         if set(rule) - RULE_KEYS or not GLOB_RE.match(str(rule.get("asset", ""))):
             report.add(FAIL, f"Bad driver rule: {rule}")
+    validate_common(data, report)
+
+
+def validate_common(data: dict, report: Report) -> None:
+    bad = [c for c in data.get("categories", []) if c not in CATEGORIES.values()]
+    if bad:
+        report.add(FAIL, f"Unknown categories: {', '.join(bad)}. Use: {', '.join(sorted(CATEGORIES.values()))}.")
     for spec in [data.get("logo")] + [r.get("logo") for r in data.get("drivers") or []]:
         if spec:
             try:
@@ -216,6 +296,17 @@ def validate_entry(path: Path, data: dict, report: Report) -> None:
 
 
 # ---------------------------------------------------------------- commands
+
+def slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60]
+
+
+def web_entry_yaml(e: dict) -> str:
+    order = ["name", "author", "homepage", "description", "source", "readme", "license", "categories", "logo"]
+    out = {k: e[k] for k in order if e.get(k)}
+    out["drivers"] = [{"url": d["url"]} for d in e["drivers"]]
+    return yaml.safe_dump(out, sort_keys=False, allow_unicode=True, width=200)
+
 
 def entry_yaml(e: dict) -> str:
     lines = [f"repo: {e['repo']}", f"categories: [{', '.join(e['categories'])}]"]
@@ -227,9 +318,46 @@ def entry_yaml(e: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def add_web(form: dict, report: Report) -> Report:
+    name = form.get("Project name", "").strip()
+    author = form.get("Author", "").strip()
+    links = [x.strip() for x in form.get("Driver download links", "").split() if x.strip()]
+    fields = {"homepage": form.get("Project page", "").strip(),
+              "source": form.get("Source code (optional)", "").strip(),
+              "readme": form.get("README link (optional)", "").strip(),
+              "logo": form.get("Logo (optional)", "").strip()}
+    lic = form.get("License (optional)", "").strip()
+    key = f"{slug(author)}/{slug(name)}"
+    if not (name and author and SLUG_RE.match(slug(author)) and SLUG_RE.match(slug(name))):
+        report.add(FAIL, "Fill in the project name and author.")
+        return report
+    bad = [k for k, v in fields.items() if v and not URL_RE.match(v)] + [x for x in links if not URL_RE.match(x)]
+    if bad or not fields["homepage"] or not links:
+        report.add(FAIL, "The project page and every download link must be https:// links.")
+        return report
+    if lic and not re.match(r"^[A-Za-z0-9.+-]{1,40}$", lic):
+        report.add(FAIL, "Give the license as an SPDX name like `MIT` or `GPL-3.0-only`.")
+        return report
+    cats = [CATEGORIES[c.strip()] for c in form.get("Categories", "").split(",") if c.strip() in CATEGORIES]
+    entry = {"key": key, "name": name[:100], "author": author[:100], "license": lic or None,
+             "categories": cats or ["utility"], "drivers": [{"url": x} for x in links[:50]],
+             **{k: v or None for k, v in fields.items()}}
+    if entry["logo"]:
+        try:
+            sync.fetch_logo(entry["logo"])
+            report.add(PASS, "Logo loads.")
+        except (ValueError, urllib.error.URLError) as ex:
+            report.add(FAIL, str(ex))
+    check_web(key, entry, report, adding=True)
+    report.entry = entry
+    return report
+
+
 def cmd_add(a) -> Report:
     form = parse_form(os.environ.get(a.issue_env, ""))
     report = Report("Driver check")
+    if "Driver download links" in form:
+        return add_web(form, report)
     full = clean_repo(form.get("GitHub repository", ""))
     if not full:
         report.add(FAIL, "The repository must look like `owner/repo`.")
@@ -268,13 +396,26 @@ def cmd_check(a) -> Report:
             continue
         data = yaml.safe_load(p.read_text()) or {}
         validate_entry(p, data, report)
-        if report.ok:
+        if report.ok and "repo" in data:
             check_repo(data["repo"], data, report)
+        elif report.ok:
+            check_web(p.relative_to(ROOT / "registry").with_suffix("").as_posix(), data, report)
     return report
 
 
 def cmd_write_entry(a) -> None:
     e = json.loads(os.environ[a.entry_env])
+    if "key" in e:
+        owner, name = e["key"].split("/")
+        assert SLUG_RE.match(owner) and SLUG_RE.match(name)
+        assert all(URL_RE.match(e[k]) for k in ("homepage", "source", "readme", "logo") if e.get(k))
+        assert e["drivers"] and all(URL_RE.match(d["url"]) for d in e["drivers"])
+        assert all(c in CATEGORIES.values() for c in e["categories"])
+        out = ROOT / "registry" / owner / f"{name}.yml"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(web_entry_yaml(e))
+        print(out.relative_to(ROOT))
+        return
     assert REPO_RE.match(e["repo"]) and all(c in CATEGORIES.values() for c in e["categories"])
     assert not e.get("logo") or re.match(r"^https://[^\s\"'<>]{1,400}$", e["logo"])
     assert all(GLOB_RE.match(d["asset"]) for d in e.get("drivers") or [])

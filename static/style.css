@@ -140,6 +140,8 @@ a.proxy:hover { color: var(--accent); }
 .icon.mono.lg { font-size: 1.8rem; }
 .avatar { width: 56px; height: 56px; border-radius: 12px; flex: none; }
 .avatar.sm { width: 22px; height: 22px; border-radius: 5px; vertical-align: -5px; margin-right: 8px; }
+.avatar.mono { display: inline-grid; place-items: center; background: var(--line-2); color: var(--ink-2); font-weight: 750; font-size: 1.3rem; text-transform: uppercase; }
+.avatar.mono.sm { font-size: 0.62rem; }
 
 /* driver page */
 .driver-band { height: 8px; background: var(--wire);

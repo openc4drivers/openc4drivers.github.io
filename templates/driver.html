@@ -65,9 +65,9 @@
       <section id="readme" class="tab-panel" role="tabpanel" aria-label="README">
         {% if repo.readme_html %}
         <div class="prose readme">{{ repo.readme_html }}</div>
-        <p class="source-note">README from <a href="{{ repo.url }}/blob/{{ repo.latest_tag }}/README.md">{{ repo.repo }} at {{ repo.latest_tag }}</a>.</p>
+        <p class="source-note">README from <a href="{{ repo.readme_url }}">{{ repo.host }}{% if repo.latest_tag %} at {{ repo.latest_tag }}{% endif %}</a>.</p>
         {% else %}
-        <p class="empty-panel">{{ repo.repo }} has no README yet. The <a href="{{ repo.url }}">repository</a> and the <a href="#docs">driver docs</a> may have more.</p>
+        <p class="empty-panel">{{ repo.name }} has no README yet. <a href="{{ repo.url }}">{{ repo.host }}</a> and the <a href="#docs">driver docs</a> may have more.</p>
         {% endif %}
       </section>
 
@@ -99,7 +99,7 @@
               {% if loop.first %}<span class="badge ok">Latest</span>{% endif %}
               <time datetime="{{ v.published }}">{{ v.published|date }}</time>
               <span class="version-size">{{ v.size|size }}</span>
-              <a class="btn-dl small" href="{{ v.url }}">Download</a>
+              {% if v.url %}<a class="btn-dl small" href="{{ v.url }}">Download</a>{% else %}<span class="hint">Replaced at its link</span>{% endif %}
             </div>
             {% if notes[v.tag] %}
             <details{% if loop.first %} open{% endif %}><summary>Release notes</summary><div class="prose notes">{{ notes[v.tag] }}</div></details>
@@ -167,14 +167,14 @@
 
       <div class="side-block repo-card">
         <h2>Source</h2>
-        <a class="repo-name" href="{{ repo.url }}">{{ repo.repo }}</a>
+        <a class="repo-name" href="{{ repo.url }}">{{ repo.host }}</a>
         {% if repo.description %}<p>{{ repo.description }}</p>{% endif %}
         <dl class="mini">
           {% if repo.license %}<dt>License</dt><dd>{{ repo.license }}</dd>{% endif %}
-          <dt>Stars</dt><dd>{{ repo.stars }}</dd>
-          <dt>Releases</dt><dd>{{ repo.releases }}</dd>
+          {% if repo.source == 'github' %}<dt>Stars</dt><dd>{{ repo.stars }}</dd>
+          <dt>Releases</dt><dd>{{ repo.releases }}</dd>{% endif %}
         </dl>
-        <p class="side-actions"><a href="{{ repo.url }}/issues">Issues</a> <a href="{{ repo.url }}">View source</a></p>
+        <p class="side-actions">{% if repo.issues_url %}<a href="{{ repo.issues_url }}">Issues</a> {% endif %}<a href="{{ repo.source_url or repo.url }}">View source</a></p>
       </div>
 
       {% if siblings %}

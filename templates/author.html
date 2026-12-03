@@ -1,14 +1,14 @@
 {% extends "base.html" %}
-{% from "_macros.html" import driver_list %}
+{% from "_macros.html" import driver_list, avatar %}
 {% block title %}{{ o.name or o.login }} – {% endblock %}
 {% block main %}
 <div class="wrap">
   <header class="page-head repo-head">
-    <img class="avatar" src="{{ o.avatar }}" alt="" width="56" height="56">
+    {{ avatar(o.avatar, o.name or o.login) }}
     <div>
       <h1>{{ o.name or o.login }}</h1>
       {% if o.bio %}<p class="lede">{{ o.bio }}</p>{% endif %}
-      <p class="repo-facts"><a href="{{ o.url }}">github.com/{{ o.login }}</a>{% if o.blog %} <a href="{{ o.blog if o.blog.startswith('http') else 'https://' ~ o.blog }}">{{ o.blog }}</a>{% endif %} <span>{{ rows|length }} drivers in {{ repos|length }} repositories</span></p>
+      <p class="repo-facts">{% if o.type != 'web' %}<a href="{{ o.url }}">github.com/{{ o.login }}</a>{% elif o.url %}<a href="{{ o.url }}">{{ o.url.split('://')[-1].rstrip('/') }}</a>{% endif %}{% if o.blog %} <a href="{{ o.blog if o.blog.startswith('http') else 'https://' ~ o.blog }}">{{ o.blog }}</a>{% endif %} <span>{{ rows|length }} driver{{ 's' if rows|length != 1 }}{% if repos|length > 1 %} in {{ repos|length }} repositories{% endif %}</span></p>
     </div>
   </header>
   {{ driver_list(rows, url) }}

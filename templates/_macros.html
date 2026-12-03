@@ -7,6 +7,11 @@
 {%- else %}<span class="icon mono {{ size }}" style="--wire: {{ wire(r.categories[0] if r.categories else '') }}" aria-hidden="true">{{ (r.name or r.id)[:2] }}</span>{% endif %}
 {%- endmacro %}
 
+{% macro avatar(src, label, size='') -%}
+{% if src %}<img class="avatar {{ size }}" src="{{ src }}" alt="">
+{%- else %}<span class="avatar mono {{ size }}" aria-hidden="true">{{ label[:2] }}</span>{% endif %}
+{%- endmacro %}
+
 {% macro badges(r) -%}
 {% if r.channel and r.channel != 'stable' %}<span class="badge">{{ r.channel }}</span>{% endif %}
 {%- endmacro %}

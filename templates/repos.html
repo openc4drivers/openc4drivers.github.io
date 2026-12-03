@@ -1,14 +1,15 @@
 {% extends "base.html" %}
+{% from "_macros.html" import avatar %}
 {% block title %}Repositories – {% endblock %}
 {% block main %}
 <div class="wrap">
-  <header class="page-head"><h1>Repositories</h1><p class="lede">Each GitHub repository listed in the registry, with the drivers its releases ship.</p></header>
+  <header class="page-head"><h1>Repositories</h1><p class="lede">Each repository or download page listed in the registry, with the drivers it ships.</p></header>
   <ul class="repo-list">
   {% for r in repos %}
     <li>
-      <a class="repo-name" href="{{ url('repos/' ~ r.repo ~ '/') }}"><img class="avatar sm" src="{{ owners[r.owner].avatar }}" alt="">{{ r.repo }}</a>
+      <a class="repo-name" href="{{ url('repos/' ~ r.repo ~ '/') }}">{{ avatar(owners[r.owner].avatar, r.name, 'sm') }}{{ r.repo if r.source == 'github' else r.name }}</a>
       <p>{{ r.description or '' }}</p>
-      <p class="repo-facts"><span>{{ r.drivers|length }} driver{{ 's' if r.drivers|length != 1 }}</span> {% if r.license %}<span>{{ r.license }}</span>{% endif %} <span>{{ r.stars }} stars</span>{% if r.latest_tag %} <span>{{ r.latest_tag }}</span>{% endif %}</p>
+      <p class="repo-facts"><span>{{ r.drivers|length }} driver{{ 's' if r.drivers|length != 1 }}</span> {% if r.license %}<span>{{ r.license }}</span>{% endif %} {% if r.source == 'github' %}<span>{{ r.stars }} stars</span>{% if r.latest_tag %} <span>{{ r.latest_tag }}</span>{% endif %}{% else %}<span>{{ r.host.split('/')[0] }}</span>{% endif %}</p>
     </li>
   {% endfor %}
   </ul>

@@ -1,26 +1,26 @@
 {% extends "base.html" %}
-{% from "_macros.html" import driver_list %}
+{% from "_macros.html" import driver_list, avatar %}
 {% block title %}{{ r.repo }} – {% endblock %}
 {% block main %}
 <div class="wrap">
   <nav class="crumbs" aria-label="Breadcrumb"><a href="{{ url('authors/' ~ r.owner ~ '/') }}">{{ r.owner }}</a> / <span>{{ r.name }}</span></nav>
   <header class="page-head repo-head">
-    <img class="avatar" src="{{ url(r.logo) if r.logo else owner.avatar }}" alt="" width="56" height="56">
+    {{ avatar(url(r.logo) if r.logo else owner.avatar, r.name) }}
     <div>
       <h1>{{ r.name }}</h1>
       {% if r.description %}<p class="lede">{{ r.description }}</p>{% endif %}
-      <p class="repo-facts"><a href="{{ r.url }}">github.com/{{ r.repo }}</a> {% if r.license %}<span>{{ r.license }}</span>{% endif %} <span>{{ r.stars }} stars</span> <span>{{ r.releases }} releases</span>{% if r.latest_tag %} <span>latest {{ r.latest_tag }}</span>{% endif %}</p>
+      <p class="repo-facts"><a href="{{ r.url }}">{{ r.host }}</a> {% if r.source_url %}<a href="{{ r.source_url }}">Source</a> {% endif %}{% if r.license %}<span>{{ r.license }}</span>{% endif %} {% if r.source == 'github' %}<span>{{ r.stars }} stars</span> <span>{{ r.releases }} releases</span>{% if r.latest_tag %} <span>latest {{ r.latest_tag }}</span>{% endif %}{% endif %}</p>
     </div>
   </header>
   {% if rows %}
   <h2 class="section-title">{{ rows|length }} driver{{ 's' if rows|length != 1 }}</h2>
   {{ driver_list(rows, url) }}
   {% else %}
-  <p class="empty-panel">No .c4z files in a release yet. Drivers show up here once {{ r.owner }} publishes a GitHub release with a .c4z attached.</p>
+  <p class="empty-panel">{% if r.source == 'github' %}No .c4z files in a release yet. Drivers show up here once {{ r.owner }} publishes a GitHub release with a .c4z attached.{% else %}None of this entry's driver links could be read at the last sync.{% endif %}</p>
   {% endif %}
   {% if retired %}
   <details class="retired"><summary>{{ retired|length }} file{{ 's' if retired|length != 1 }} from older releases</summary>
-    <ul class="links">{% for d in retired %}<li><a href="{{ url('drivers/' ~ d.id ~ '/') }}"><code>{{ d.filename }}</code></a>, last in {{ d.versions[0].tag }}</li>{% endfor %}</ul>
+    <ul class="links">{% for d in retired %}<li><a href="{{ url('drivers/' ~ d.id ~ '/') }}"><code>{{ d.filename }}</code></a>, last {{ d.versions[0].tag }}</li>{% endfor %}</ul>
   </details>
   {% endif %}
   {% if r.readme_html %}

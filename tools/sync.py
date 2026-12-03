@@ -20,6 +20,8 @@ import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from email.utils import parsedate_to_datetime
+from urllib.parse import unquote, urljoin, urlparse
 from xml.etree import ElementTree as ET
 
 import yaml
@@ -31,6 +33,9 @@ ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / "cache"
 DATA = ROOT / "data"
 API = "https://api.github.com"
+PUBLISHED_INDEX = os.environ.get("REGISTRY_INDEX_URL",
+                                 "https://openc4drivers.github.io/registry/api/v1/index.json")
+UA = "openc4drivers-registry"
 
 MAX_MEMBERS = 4000
 MAX_UNZIPPED = 200 * 1024 * 1024
@@ -325,6 +330,95 @@ def write_logo(spec: str, dest_dir: Path, stem: str) -> str:
     return f"{stem}{ext}"
 
 
+# ---------------------------------------------------------------- drivers hosted outside GitHub
+
+MAX_WEB_FILE = 50 * 1024 * 1024
+
+
+def fetch_web_file(url: str) -> dict:
+    """Conditional GET of a driver file anywhere on the web. The file is stored by its sha256."""
+    if not url.startswith("https://"):
+        raise ValueError(f"{url}: only https links are fetched")
+    meta_file = CACHE / "web" / f"{hashlib.sha1(url.encode()).hexdigest()}.json"
+    meta = json.loads(meta_file.read_text()) if meta_file.exists() else {}
+    if meta and not (CACHE / "web" / f"{meta['sha256']}.bin").exists():
+        meta = {}
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    if meta.get("etag"):
+        req.add_header("If-None-Match", meta["etag"])
+    if meta.get("last_modified"):
+        req.add_header("If-Modified-Since", meta["last_modified"])
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            body = r.read(MAX_WEB_FILE + 1)
+            if len(body) > MAX_WEB_FILE:
+                raise ValueError(f"{url}: larger than 50 MB")
+            sha = hashlib.sha256(body).hexdigest()
+            (CACHE / "web").mkdir(parents=True, exist_ok=True)
+            (CACHE / "web" / f"{sha}.bin").write_bytes(body)
+            lm = r.headers.get("Last-Modified")
+            if sha != meta.get("sha256"):
+                meta = {"sha256": sha, "size": len(body), "first_seen": _now()}
+            meta.update(etag=r.headers.get("ETag"), last_modified=lm,
+                        modified=_iso(lm) if lm else meta.get("modified"))
+            meta_file.write_text(json.dumps(meta))
+    except urllib.error.HTTPError as e:
+        if e.code != 304 or not meta:
+            raise
+    meta["path"] = str(CACHE / "web" / f"{meta['sha256']}.bin")
+    return meta
+
+
+def _now() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _iso(http_date: str) -> str | None:
+    try:
+        return parsedate_to_datetime(http_date).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except (TypeError, ValueError):
+        return None
+
+
+def web_filename(rule: dict) -> str:
+    name = rule.get("file") or unquote(posixpath.basename(urlparse(rule["url"]).path))
+    if not name.lower().endswith(".c4z") or "/" in name:
+        raise ValueError(f"{rule['url']}: set `file:` to the .c4z file name")
+    return name
+
+
+def previous_index() -> dict:
+    """The published index keeps the version history of files that live at one fixed link."""
+    try:
+        req = urllib.request.Request(PUBLISHED_INDEX, headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return json.load(r)
+    except (urllib.error.URLError, ValueError, TimeoutError):
+        return {}
+
+
+def readme_from_url(url: str) -> str | None:
+    """A README linked from a non-GitHub entry: Markdown or HTML, relative links resolved."""
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        ctype = r.headers.get_content_type()
+        text = r.read(2 * 1024 * 1024).decode(r.headers.get_content_charset() or "utf-8", "replace")
+    if ctype == "text/html" and not url.lower().endswith((".md", ".markdown")):
+        m = re.search(r"<body[^>]*>(.*)</body>", text, re.S | re.I)
+        html = m.group(1) if m else text
+    else:
+        from markdown_it import MarkdownIt
+        html = MarkdownIt("commonmark", {"linkify": False}).enable(["table", "strikethrough"]).render(text)
+
+    def resolve(u: str) -> str | None:
+        if u.startswith("#"):
+            return u
+        full = urljoin(url, u)
+        return full if full.startswith(("https://", "http://", "mailto:")) else None
+
+    return clean_html(rewrite_urls(html, resolve, resolve))
+
+
 # ---------------------------------------------------------------- sync
 
 def load_registry() -> list[dict]:
@@ -332,6 +426,7 @@ def load_registry() -> list[dict]:
     for p in sorted((ROOT / "registry").glob("*/*.yml")):
         e = yaml.safe_load(p.read_text())
         e["_file"] = str(p.relative_to(ROOT))
+        e["_key"] = p.relative_to(ROOT / "registry").with_suffix("").as_posix()
         entries.append(e)
     return entries
 
@@ -380,6 +475,65 @@ def readme_for(repo: str, ref: str) -> str | None:
     return clean_html(html)
 
 
+def collect_web(e: dict, prev: dict, repos, drivers, owners, problems, jobs) -> None:
+    """An entry for drivers hosted outside GitHub: each rule names a fixed https link to a .c4z.
+    A new file at the link becomes a new version; older versions stay listed without a download."""
+    key = e["_key"]
+    owner = key.split("/")[0]
+    if owner not in owners:
+        owners[owner] = {"login": owner, "name": e.get("author"), "avatar": None, "bio": None,
+                         "url": e.get("author_url"), "blog": None, "type": "web"}
+    home = e["homepage"]
+    repo_rec = {
+        "repo": key, "owner": owner, "name": e.get("name") or key.split("/")[1],
+        "description": e.get("description"), "url": home, "homepage": home, "stars": 0,
+        "topics": [], "pushed_at": None, "license": e.get("license"), "license_name": e.get("license"),
+        "archived": False, "categories": e.get("categories", []), "entry": e["_file"], "drivers": [],
+        "releases": None, "readme": None, "latest_tag": None, "source": "web",
+        "host": (urlparse(home).netloc + urlparse(home).path).rstrip("/"),
+        "issues_url": e.get("issues"), "readme_url": e.get("readme"), "source_url": e.get("source"),
+    }
+    repos[key] = repo_rec
+    if e.get("logo"):
+        try:
+            repo_rec["logo"] = "repo-logos/" + write_logo(e["logo"], DATA / "repo-logos", key.replace("/", "__"))
+        except (ValueError, urllib.error.URLError) as ex:
+            problems.append(f"{key}: {ex}")
+    old = {d["filename"]: d["versions"] for d in prev.get("drivers", []) if d.get("repo") == key}
+    for rule in e.get("drivers") or []:
+        try:
+            name = web_filename(rule)
+            f = fetch_web_file(rule["url"])
+        except (ValueError, urllib.error.URLError, TimeoutError) as ex:
+            problems.append(f"{key}: {ex}")
+            continue
+        history = [dict(v) for v in old.get(name, [])]
+        if history and history[0].get("sha256") == f["sha256"]:
+            current, history = history[0], history[1:]
+            current["url"] = rule["url"]
+        else:
+            current = {"tag": None, "title": None, "channel": "stable",
+                       "published": f.get("modified") or f["first_seen"], "notes_html": "",
+                       "url": rule["url"], "size": f["size"], "sha256": f["sha256"], "downloads": None,
+                       "release_url": home, "extras": []}
+        for v in history:
+            v["url"] = None  # the link now serves the newer file
+        d = {
+            "id": None, "filename": name, "repo": key, "owner": owner,
+            "categories": e.get("categories", []), "works_with": rule.get("works_with", []),
+            "requires": rule.get("requires", e.get("requires", [])),
+            "versions": [current] + history, "_path": f["path"],
+            "_logo": rule.get("logo"), "_logo_fallback": e.get("logo"),
+        }
+        drivers[(key, name)] = d
+        jobs.append(d)
+    if e.get("readme"):
+        try:
+            repo_rec["readme"] = readme_from_url(e["readme"])
+        except (urllib.error.URLError, TimeoutError, ValueError) as ex:
+            problems.append(f"{key}: README fetch failed ({ex})")
+
+
 def sync(only: set[str] | None) -> None:
     DATA.mkdir(exist_ok=True)
     out_drivers = DATA / "drivers"
@@ -388,10 +542,17 @@ def sync(only: set[str] | None) -> None:
     entries = load_registry()
     repos, drivers, owners, problems = {}, {}, {}, []
     jobs = []
+    prev = None
 
     for e in entries:
-        full = e["repo"]
+        full = e.get("repo") or e["_key"]
         if only and full not in only:
+            continue
+        if not e.get("repo"):
+            print(f"· {full} (web)", file=sys.stderr)
+            if prev is None:
+                prev = previous_index()
+            collect_web(e, prev, repos, drivers, owners, problems, jobs)
             continue
         print(f"· {full}", file=sys.stderr)
         meta = api(f"/repos/{full}")
@@ -417,6 +578,8 @@ def sync(only: set[str] | None) -> None:
             "license_name": lic.get("name"), "archived": meta.get("archived", False),
             "categories": e.get("categories", []), "entry": e["_file"], "drivers": [],
             "releases": len(rels), "readme": None, "latest_tag": rels[0]["tag_name"] if rels else None,
+            "source": "github", "host": f"github.com/{full}", "issues_url": meta["html_url"] + "/issues",
+            "readme_url": f"{meta['html_url']}/blob/{rels[0]['tag_name']}/README.md" if rels else None,
         }
         repos[full] = repo_rec
         if e.get("logo"):
@@ -471,7 +634,10 @@ def sync(only: set[str] | None) -> None:
     def inspect(d):
         latest = d["versions"][0]
         sha = latest["sha256"]
-        path = download(latest["url"], CACHE / "c4z" / d["repo"] / latest["tag"] / d["filename"], sha)
+        if d.get("_path"):
+            path = Path(d.pop("_path"))
+        else:
+            path = download(latest["url"], CACHE / "c4z" / d["repo"] / latest["tag"] / d["filename"], sha)
         latest["sha256"] = latest["sha256"] or _sha256(path)
         out = out_drivers / d["id"]
         if out.exists():
@@ -483,6 +649,12 @@ def sync(only: set[str] | None) -> None:
             d["issues"] = [str(ex)]
             d["invalid"] = True
         latest["driver_version"] = d.get("version")
+        if latest["tag"] is None:
+            # a file at a fixed link has no tag; name the version after driver.xml
+            tag = f"v{d['version']}" if d.get("version") is not None else latest["sha256"][:7]
+            if any(v["tag"] == tag for v in d["versions"][1:]):
+                tag += f" ({latest['sha256'][:7]})"
+            latest["tag"] = latest["title"] = tag
         # a driver rule's logo replaces the .c4z icon; the entry's logo fills in when there is none
         logo, fallback = d.pop("_logo"), d.pop("_logo_fallback")
         spec = logo or (fallback if not d.get("icon") else None)
@@ -496,7 +668,7 @@ def sync(only: set[str] | None) -> None:
                 d.setdefault("issues", []).append(str(ex))
         # release PDFs named after the driver ("WLED.Segment.Documentation.pdf")
         want = _norm(d.get("name") or d["id"])
-        pdfs = d.pop("_pdfs")
+        pdfs = d.pop("_pdfs", [])
         for p in pdfs:
             stem = _norm(p["name"].rsplit(".pdf", 1)[0].replace("Documentation", ""))
             if stem == want or (len(pdfs) == 1 and len([x for x in drivers.values() if x["repo"] == d["repo"]]) == 1):
