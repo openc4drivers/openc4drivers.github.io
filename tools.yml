@@ -5,11 +5,6 @@
     - repo: The1TrueJoe/openComposer
     - repo: DirectorLink/DirectorLink
     - repo: subn0iz3/field-navigator
-- group: Controller firmware
-  tools:
-    - repo: The1TrueJoe/openHC
-    - repo: The1TrueJoe/c4-ea-homeassistant
-    - repo: The1TrueJoe/openSpeakerPoint
 - group: Build and test drivers
   tools:
     - repo: snap-one/docs-driverworks
@@ -17,9 +12,6 @@
     - repo: snap-one/drivers-common-public
     - repo: snap-one/drivers-driverpackager
     - repo: annex4-inc/vscode-control4-ext
-    - repo: The1TrueJoe/control4-test-harness
-    - repo: The1TrueJoe/control4-aes-gcm
-    - repo: The1TrueJoe/control4-lua-mqtt
     - repo: carlodelpizzo/C4IconSwapper
 - group: Connect other software
   tools:

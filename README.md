@@ -19,7 +19,7 @@ A static, browsable index of open-source Control4 drivers published on GitHub or
   ```
 - Drivers uploaded to the registry live in `registry/<author>/<name>/` (`entry.yml`, the `.c4z` files, an optional `README.md`); each commit of a file is a version.
 - A site with its own driver catalog gets one entry with `catalog:`, a JSON list of items (`slug`, `name`, `category`, `screenshots`, and `versions` with `notes` and `files` carrying `originalName`, `sha256` and `url`). Every item becomes a project on each sync, so new drivers and versions show up without a new entry. See `registry/denoftechnology/catalog.yml`. A file is read once it downloads and matches the catalog's sha256; until then the driver is listed from the catalog alone.
-- `tools.yml` lists the Tools page: open-source Control4 software that isn't a driver (programming, firmware, driver development, integrations), in groups. Each sync reads the repo's details and README.
+- `tools.yml` lists the Tools page: open-source Control4 software that isn't a driver (programming, driver development, integrations), in groups. Each sync reads the repo's details and README.
 - Every change to `main`, uploads included, goes through a pull request.
 - `tools/sync.py` reads the releases of every listed repo, inspects each `.c4z` (driver.xml, icon, bundled docs, encryption), renders the README at the release tag, and writes `data/index.json`.
 - One entry failing (GitHub down, a link gone) never stops the sync: that entry keeps what the last published index listed, and `tools/sync_issues.py` opens a `sync-failure` issue after two failed runs in a row and closes it once a sync works again.
