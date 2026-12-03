@@ -887,6 +887,53 @@ def restore_previous(e: dict, prev: dict, repos, drivers, owners, jobs) -> int:
     return kept
 
 
+def collect_tools(prev: dict, problems: list) -> list[dict]:
+    """tools.yml: open-source software for Control4 that isn't a driver, each a GitHub repo."""
+    path = ROOT / "tools.yml"
+    kept = {t["repo"]: t for t in prev.get("tools", [])}
+    try:
+        groups = yaml.safe_load(path.read_text()) if path.exists() else []
+        assert isinstance(groups, list) and all(isinstance(g, dict) and g.get("group") for g in groups)
+    except (yaml.YAMLError, AssertionError) as ex:
+        failed(problems, "tools.yml", "tools.yml", f"couldn't be read ({type(ex).__name__}); kept the published tools")
+        return list(kept.values())
+    out = []
+    for g in groups or []:
+        for t in g.get("tools") or []:
+            full = t["repo"]
+            print(f"· {full} (tool)", file=sys.stderr)
+            try:
+                meta = api(f"/repos/{full}")
+                if meta is None:
+                    raise ValueError("repository not found")
+                ref = meta["default_branch"]
+                rel = api(f"/repos/{full}/releases/latest")
+                lic = meta.get("license") or {}
+                rec = {
+                    "repo": full, "group": g["group"], "owner": meta["owner"]["login"], "name": meta["name"],
+                    "avatar": meta["owner"]["avatar_url"], "description": t.get("about") or meta.get("description"),
+                    "url": meta["html_url"], "homepage": meta.get("homepage") or None,
+                    "stars": meta.get("stargazers_count", 0), "pushed_at": meta.get("pushed_at"),
+                    "license": lic.get("spdx_id") if lic.get("spdx_id") not in (None, "NOASSERTION") else None,
+                    "archived": meta.get("archived", False), "language": meta.get("language"),
+                    "latest_tag": rel["tag_name"] if rel else None, "release_url": rel["html_url"] if rel else None,
+                    "readme": None, "readme_url": f"{meta['html_url']}#readme",
+                }
+                html = readme_for(full, ref)
+                if html is not None:
+                    slug = "tool__" + full.replace("/", "__")
+                    (DATA / "readme" / f"{slug}.html").write_text(html)
+                    rec["readme"] = f"readme/{slug}.html"
+            except Exception as ex:  # keep what the last good sync had
+                failed(problems, "tools.yml", full, f"tool sync failed ({type(ex).__name__}: {ex})")
+                rec = kept.get(full)
+                if rec is None:
+                    continue
+                rec = {**rec, "group": g["group"], "readme": None}
+            out.append(rec)
+    return out
+
+
 def sync(only: set[str] | None) -> None:
     DATA.mkdir(exist_ok=True)
     out_drivers = DATA / "drivers"
@@ -1144,6 +1191,7 @@ def sync(only: set[str] | None) -> None:
         "owners": owners,
         "repos": repos,
         "drivers": sorted(drivers.values(), key=lambda d: (d.get("name") or d["id"]).lower()),
+        "tools": collect_tools(prev if prev is not None else previous_index(), problems),
         "problems": problems,
     }
     (DATA / "index.json").write_text(json.dumps(index, indent=1))

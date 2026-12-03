@@ -316,6 +316,16 @@ def main():
         site.render(f"types/{slug}/", "facet.html", kind="type", key=slug, title=label, rows=rs, raw=raw)
     site.render("browse/", "browse.html", cats=cat_list, types=proxy_list, owners=owners, by_owner=by_owner)
     site.render("add/", "add.html", stats=stats, all_cats=list(WIRE))
+
+    tools = ix.get("tools", [])
+    tool_groups: dict[str, list[dict]] = {}
+    for t in tools:
+        tool_groups.setdefault(t["group"], []).append(t)
+    for t in tools:
+        readme = Markup((DATA / t["readme"]).read_text()) if t.get("readme") else None
+        site.render(f"tools/{t['repo']}/", "tool.html", t=t, readme_html=readme,
+                    related=[x for x in tool_groups[t["group"]] if x is not t])
+    site.render("tools/", "tools.html", groups=list(tool_groups.items()))
     site.render("404.html", "404.html")
 
     api = OUT / "api" / "v1"
