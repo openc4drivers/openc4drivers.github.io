@@ -1,0 +1,7 @@
+name: PR flow test
+author: Test
+homepage: https://github.com/The1TrueJoe/control4-Sony-STRDN840
+license: MIT
+categories: [av]
+drivers:
+  - url: https://github.com/The1TrueJoe/control4-Sony-STRDN840/releases/download/v1/sony_strdn840.c4z
