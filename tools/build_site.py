@@ -16,7 +16,6 @@ from markupsafe import Markup
 
 ROOT = Path(__file__).resolve().parent.parent
 REGISTRY_REPO = "openc4drivers/openc4drivers.github.io"
-SITE_URL = "https://openc4drivers.github.io/"
 DATA = ROOT / "data"
 OUT = ROOT / "public"
 
@@ -106,9 +105,7 @@ class Site:
                 p += "index.html"
             return root + p
 
-        # copies under another base (the old /registry/ path) point search engines at the root
-        canonical = None if self.local or path.endswith(".html") else SITE_URL + path
-        ctx.update(url=url, page_path=path, local=self.local, canonical=canonical)
+        ctx.update(url=url, page_path=path, local=self.local)
         out = OUT / (path + "index.html" if path.endswith("/") or path == "" else path)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(self.env.get_template(template).render(**ctx))
@@ -136,18 +133,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--local", action="store_true", help="links end in index.html (file:// browsing)")
     ap.add_argument("--base", default="/", help="URL prefix when hosted, e.g. /registry/")
-    ap.add_argument("--mirror", action="append", default=[], metavar="PREFIX",
-                    help="also build a full copy under this path, e.g. /registry/")
     a = ap.parse_args()
-    global OUT
-    root_out = OUT
-    build(a.local, a.base)
-    for prefix in a.mirror:
-        OUT = root_out / prefix.strip("/")
-        build(a.local, prefix)
-
-
-def build(local: bool, base: str):
 
     ix = json.loads((DATA / "index.json").read_text())
     repos, owners = ix["repos"], ix["owners"]
@@ -161,7 +147,7 @@ def build(local: bool, base: str):
 
     if (DATA / "repo-logos").exists():
         shutil.copytree(DATA / "repo-logos", OUT / "repo-logos")
-    site = Site(local, base)
+    site = Site(a.local, a.base)
     all_rows = {d["id"]: row(d, repos) for d in ix["drivers"]}
     rows = sorted((r for r in all_rows.values() if not r["retired"]),
                   key=lambda r: (-r["stars"], r["name"].lower()))
