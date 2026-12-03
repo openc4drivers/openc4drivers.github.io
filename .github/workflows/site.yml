@@ -10,6 +10,7 @@ concurrency: { group: site, cancel-in-progress: false }
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions: { contents: read, issues: write }  # issues: report entries that fail to sync
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }  # uploaded drivers take their versions from git history
@@ -25,10 +26,18 @@ jobs:
       - name: Sync releases
         env: { GH_TOKEN: '${{ github.token }}' }
         run: python tools/sync.py
+      - name: Open or close sync-failure issues
+        continue-on-error: true
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: python tools/sync_issues.py
       - name: Build site
         run: python tools/build_site.py --base /
       - uses: actions/upload-pages-artifact@v3
         with: { path: public }
+      - name: Report a failed run
+        if: failure()
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: python tools/sync_issues.py --run-failed
   deploy:
     needs: build
     runs-on: ubuntu-latest

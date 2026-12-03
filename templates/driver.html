@@ -77,7 +77,11 @@
           {% for f in doc.files %}<li><a href="{{ f.href if f.href.startswith('http') else url('drivers/' ~ d.id ~ '/' ~ f.href) }}"><span class="kind">{{ f.kind }}</span>{{ f.name }}</a></li>{% endfor %}
         </ul>
         {% endif %}
-        {% if doc_html %}
+        {% if doc.app %}
+        <iframe class="doc-app" src="{{ url('drivers/' ~ d.id ~ '/' ~ doc.app) }}" title="{{ name }} documentation"
+                sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" loading="lazy"></iframe>
+        <p class="source-note">The documentation bundled inside <code>{{ d.filename }}</code> {{ latest.tag }}. It runs its own scripts, so it's shown in a sandbox.</p>
+        {% elif doc_html %}
         <div class="prose driver-doc" data-docbase="{{ url('drivers/' ~ d.id ~ '/') }}">{{ doc_html }}</div>
         <p class="source-note">The documentation bundled inside <code>{{ d.filename }}</code> {{ latest.tag }}, as Composer shows it.</p>
         {% elif doc.pdf %}

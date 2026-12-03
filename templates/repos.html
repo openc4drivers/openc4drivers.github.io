@@ -7,7 +7,7 @@
   <ul class="repo-list">
   {% for r in repos %}
     <li>
-      <a class="repo-name" href="{{ url('repos/' ~ r.repo ~ '/') }}">{{ avatar(owners[r.owner].avatar, r.name, 'sm') }}{{ r.repo if r.source == 'github' else r.name }}</a>
+      <a class="repo-name" href="{{ url('repos/' ~ r.repo ~ '/') }}">{{ avatar(url(r.logo) if r.logo else (url(owners[r.owner].logo) if owners[r.owner].logo else owners[r.owner].avatar), r.name, 'sm') }}{{ r.repo if r.source == 'github' else r.name }}</a>
       <p>{{ r.description or '' }}</p>
       <p class="repo-facts"><span>{{ r.drivers|length }} driver{{ 's' if r.drivers|length != 1 }}</span> {% if r.license %}<span>{{ r.license }}</span>{% endif %} {% if r.source == 'github' %}<span>{{ r.stars }} stars</span>{% if r.latest_tag %} <span>{{ r.latest_tag }}</span>{% endif %}{% else %}<span>{{ r.host.split('/')[0] }}</span>{% endif %}</p>
     </li>

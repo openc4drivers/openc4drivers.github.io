@@ -101,6 +101,8 @@ class Site:
         root = "../" * depth if self.local else self.base
 
         def url(p: str = "") -> str:
+            if p.startswith(("https://", "http://")):
+                return p
             if self.local and (p == "" or p.endswith("/")):
                 p += "index.html"
             return root + p
@@ -207,6 +209,10 @@ def main():
         r["family_kind"] = "more" if any(m["family_via_project"] for m in members[r["id"]]) else "addon"
         if not r["icon"] and r["family"] != r["id"]:
             r["icon"] = rows_by_id[r["family"]]["icon"]
+    for r in rows:
+        # no icon of its own or from its family: the author's picture
+        o = owners.get(r["owner"]) or {}
+        r["icon"] = r["icon"] or o.get("logo") or o.get("avatar")
 
     def short_name(child: dict, root: dict) -> str:
         """'ESPHome Fan (1 Speed)' under 'ESPHome' -> 'Fan (1 Speed)'; 'HA Light' under 'HA Coordinator' -> 'Light'."""

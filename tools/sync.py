@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -244,7 +245,10 @@ def inspect_c4z(path: Path, out_dir: Path) -> dict:
             if f and f in names:
                 ext = posixpath.splitext(f)[1].lower()
                 if ext in (".html", ".htm"):
-                    doc["html"] = _extract_doc_html(z, names, f, out_dir)
+                    if re.search(rb"<script", z.read(names[f]), re.I):
+                        doc["app"] = _extract_doc_app(z, names, f, out_dir)
+                    else:
+                        doc["html"] = _extract_doc_html(z, names, f, out_dir)
                 else:
                     dest = out_dir / "docs" / posixpath.basename(f)
                     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -263,6 +267,44 @@ def inspect_c4z(path: Path, out_dir: Path) -> dict:
             doc["text"] = doc_el.text.strip()
     meta["doc"] = doc
     return meta
+
+
+DOC_APP_EXT = DOC_ASSET_EXT | {".html", ".htm", ".js", ".mjs", ".css", ".json", ".svg", ".ico",
+                              ".woff", ".woff2", ".ttf", ".otf", ".txt", ".md"}
+MAX_DOC_APP = 20 * 1024 * 1024
+# First thing in a scripted doc: run only inside the site's sandboxed frame (an opaque origin),
+# otherwise stop and go to the driver's page; inside the frame, report the doc's height.
+DOC_APP_GUARD = ('<script>if(self.origin!=="null"){window.stop();location.replace("%s")}'
+                 'else addEventListener("DOMContentLoaded",function(){var b=document.body;'
+                 'new ResizeObserver(function(){parent.postMessage({docHeight:'
+                 'Math.ceil(b.getBoundingClientRect().height)+32},"*")}).observe(b)})</script>')
+
+
+def _extract_doc_app(z, names, f, out_dir: Path) -> str:
+    """Docs that run JavaScript (often a small React app) are copied as they are, with the
+    top folder they live in (they fetch siblings like ../documentation.md), and shown in a
+    sandboxed frame. Returns the entry page's path under out_dir."""
+    base = f.split("/", 1)[0] if "/" in f else ""
+    total = 0
+    for n, info in names.items():
+        if base and not n.startswith(base + "/"):
+            continue
+        if posixpath.splitext(n)[1].lower() not in DOC_APP_EXT:
+            continue
+        total += info.file_size
+        if total > MAX_DOC_APP:
+            raise ValueError("bundled docs larger than 20 MB")
+        rel = posixpath.relpath(n, base) if base else n
+        dest = out_dir / "doc-app" / rel
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        data = z.read(info)
+        if n == f:
+            m = re.search(rb"<head[^>]*>", data, re.I)
+            at = m.end() if m else 0
+            back = "../" * (rel.count("/") + 1)  # drivers/<id>/doc-app/<rel> -> drivers/<id>/
+            data = data[:at] + (DOC_APP_GUARD % back).encode() + data[at:]
+        dest.write_bytes(data)
+    return "doc-app/" + (posixpath.relpath(f, base) if base else f)
 
 
 def _extract_doc_html(z, names, f, out_dir: Path) -> str:
@@ -629,7 +671,7 @@ def collect_web(e: dict, prev: dict, repos, drivers, owners, problems, jobs) -> 
             name = web_filename(rule)
             f = fetch_web_file(rule["url"])
         except (ValueError, urllib.error.URLError, TimeoutError) as ex:
-            problems.append(f"{key}: {ex}")
+            failed(problems, e["_file"], key, str(ex))
             continue
         history = [dict(v) for v in old.get(name, [])]
         if history and history[0].get("sha256") == f["sha256"]:
@@ -655,7 +697,7 @@ def collect_web(e: dict, prev: dict, repos, drivers, owners, problems, jobs) -> 
         try:
             repo_rec["readme"] = readme_from_url(e["readme"])
         except (urllib.error.URLError, TimeoutError, ValueError) as ex:
-            problems.append(f"{key}: README fetch failed ({ex})")
+            failed(problems, e["_file"], key, f"README fetch failed ({ex})")
 
 
 # ---------------------------------------------------------------- driver catalogs
@@ -665,6 +707,7 @@ class Blocked(Exception):
 
 
 blocked_hosts: set[str] = set()
+catalog_lock = threading.Lock()  # one catalog download at a time, so a bot check is seen once
 
 
 def fetch_catalog_file(url: str, sha256: str) -> Path:
@@ -675,16 +718,17 @@ def fetch_catalog_file(url: str, sha256: str) -> Path:
     if not url:
         raise ValueError("the catalog no longer offers this version")
     host = urlparse(url).netloc
-    if host in blocked_hosts:
-        raise Blocked(url)
-    req = urllib.request.Request(url, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        body = r.read(MAX_WEB_FILE + 1)
-    if hashlib.sha256(body).hexdigest() != sha256:
-        if not body.startswith(b"PK"):
-            blocked_hosts.add(host)  # one bot-check page is enough; don't ask for the rest
+    with catalog_lock:
+        if host in blocked_hosts:
             raise Blocked(url)
-        raise ValueError(f"{url}: sha256 differs from the catalog's")
+        req = urllib.request.Request(url, headers={"User-Agent": UA})
+        with urllib.request.urlopen(req, timeout=120) as r:
+            body = r.read(MAX_WEB_FILE + 1)
+        if hashlib.sha256(body).hexdigest() != sha256:
+            if not body.startswith(b"PK"):
+                blocked_hosts.add(host)  # one bot-check page is enough; don't ask for the rest
+                raise Blocked(url)
+            raise ValueError(f"{url}: sha256 differs from the catalog's")
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_bytes(body)
     return dest
@@ -715,10 +759,16 @@ def collect_catalog(e: dict, prev: dict, repos, drivers, owners, problems, jobs)
         if not isinstance(items, list):
             raise ValueError("the catalog isn't a list")
     except (urllib.error.URLError, TimeoutError, ValueError) as ex:
-        problems.append(f"{key}: catalog fetch failed ({ex})")
-        return
+        raise RuntimeError(f"catalog fetch failed ({ex})") from ex
     owners.setdefault(owner, {"login": owner, "name": e.get("author"), "avatar": None, "bio": None,
                               "url": e.get("author_url") or e.get("homepage"), "blog": None, "type": "web"})
+    logo = None
+    if e.get("logo"):
+        try:
+            logo = "repo-logos/" + write_logo(e["logo"], DATA / "repo-logos", owner)
+            owners[owner]["logo"] = logo
+        except (ValueError, urllib.error.URLError) as ex:
+            problems.append(f"{key}: {ex}")
     base = e["catalog"]
     cmap = e.get("category_map") or {}
     overrides = e.get("overrides") or {}
@@ -756,6 +806,8 @@ def collect_catalog(e: dict, prev: dict, repos, drivers, owners, problems, jobs)
                 "host": (urlparse(page).netloc + urlparse(page).path).rstrip("/"),
                 "issues_url": e.get("issues"), "readme_url": page, "source_url": e.get("source"),
             }
+            if logo:
+                repos[ikey]["logo"] = logo
             for name in sorted(files):
                 vs = []
                 for v in versions:
@@ -785,12 +837,54 @@ def collect_catalog(e: dict, prev: dict, repos, drivers, owners, problems, jobs)
                 d = {
                     "id": None, "filename": name, "repo": ikey, "owner": owner, "categories": cats,
                     "works_with": [], "requires": [], "versions": vs, "_catalog": True,
-                    "_logo": None, "_logo_fallback": e.get("logo"),
+                    "_logo": None, "_logo_fallback": None,
                 }
                 drivers[(ikey, name)] = d
                 jobs.append(d)
         except (KeyError, TypeError, AttributeError) as ex:
             problems.append(f"{key}: skipped a catalog item it couldn't read ({ex!r})")
+
+
+# ---------------------------------------------------------------- failures
+
+FAILURES: dict[str, list[str]] = {}  # entry file -> what failed this run
+
+
+def failed(problems: list, entry_file: str, label: str, msg: str) -> None:
+    problems.append(f"{label}: {msg}")
+    FAILURES.setdefault(entry_file, []).append(msg)
+
+
+def restore_previous(e: dict, prev: dict, repos, drivers, owners, jobs) -> int:
+    """An entry that failed keeps what the last published index listed for it."""
+    gone = {k for k, r in repos.items() if r.get("entry") == e["_file"]}
+    for k in gone:
+        del repos[k]
+    for k in [k for k, d in drivers.items() if d["repo"] in gone]:
+        del drivers[k]
+    jobs[:] = [d for d in jobs if d["repo"] not in gone]
+    kept = 0
+    for k, r in (prev.get("repos") or {}).items():
+        if r.get("entry") != e["_file"]:
+            continue
+        r = dict(r, drivers=[])
+        rp = DATA / r["readme"] if r.get("readme") else None
+        r["readme"] = rp.read_text() if rp and rp.is_file() else None
+        if r.get("logo") and not (DATA / r["logo"]).is_file():
+            r.pop("logo")
+        repos[k] = r
+        if r["owner"] not in owners and r["owner"] in (prev.get("owners") or {}):
+            owners[r["owner"]] = prev["owners"][r["owner"]]
+    for d in prev.get("drivers", []):
+        if d.get("repo") in repos and repos[d["repo"]].get("entry") == e["_file"]:
+            d = {**d, "id": None, "_restored": True, "_logo": None, "_logo_fallback": None,
+                 "_catalog": repos[d["repo"]].get("source") == "catalog"}
+            for x in ("same_filename", "retired"):
+                d.pop(x, None)
+            drivers[(d["repo"], d["filename"])] = d
+            jobs.append(d)
+            kept += 1
+    return kept
 
 
 def sync(only: set[str] | None) -> None:
@@ -807,98 +901,122 @@ def sync(only: set[str] | None) -> None:
         full = e.get("repo") or e["_key"]
         if only and full not in only:
             continue
-        if e.get("_upload_dir"):
-            print(f"· {full} (uploaded)", file=sys.stderr)
-            collect_upload(e, repos, drivers, owners, problems, jobs)
-            continue
-        if e.get("catalog"):
-            print(f"· {full} (catalog)", file=sys.stderr)
+        try:
+            if e.get("_upload_dir"):
+                print(f"· {full} (uploaded)", file=sys.stderr)
+                collect_upload(e, repos, drivers, owners, problems, jobs)
+                continue
+            if e.get("catalog"):
+                print(f"· {full} (catalog)", file=sys.stderr)
+                if prev is None:
+                    prev = previous_index()
+                collect_catalog(e, prev, repos, drivers, owners, problems, jobs)
+                continue
+            if not e.get("repo"):
+                print(f"· {full} (web)", file=sys.stderr)
+                if prev is None:
+                    prev = previous_index()
+                collect_web(e, prev, repos, drivers, owners, problems, jobs)
+                continue
+            print(f"· {full}", file=sys.stderr)
+            meta = api(f"/repos/{full}")
+            if meta is None:
+                failed(problems, e["_file"], full, "repository not found")
+                continue
+            rels = [r for r in (api(f"/repos/{full}/releases?per_page=100",
+                                    accept="application/vnd.github.html+json") or [])
+                    if not r.get("draft")]
+            owner = meta["owner"]["login"]
+            if owner not in owners:
+                u = api(f"/users/{owner}") or {}
+                owners[owner] = {"login": owner, "name": u.get("name"), "avatar": u.get("avatar_url"),
+                                 "bio": u.get("bio"), "url": u.get("html_url"), "blog": u.get("blog"),
+                                 "type": u.get("type")}
+            lic = meta.get("license") or {}
+            repo_rec = {
+                "repo": full, "owner": owner, "name": meta["name"],
+                "description": meta.get("description"), "url": meta["html_url"],
+                "homepage": meta.get("homepage") or None, "stars": meta.get("stargazers_count", 0),
+                "topics": meta.get("topics", []), "pushed_at": meta.get("pushed_at"),
+                "license": lic.get("spdx_id") if lic.get("spdx_id") not in (None, "NOASSERTION") else None,
+                "license_name": lic.get("name"), "archived": meta.get("archived", False),
+                "categories": e.get("categories", []), "entry": e["_file"], "drivers": [],
+                "releases": len(rels), "readme": None, "group": e.get("group"), "latest_tag": rels[0]["tag_name"] if rels else None,
+                "source": "github", "host": f"github.com/{full}", "issues_url": meta["html_url"] + "/issues",
+                "readme_url": f"{meta['html_url']}/blob/{rels[0]['tag_name']}/README.md" if rels else None,
+            }
+            repos[full] = repo_rec
+            if e.get("logo"):
+                try:
+                    slug = full.replace("/", "__")
+                    repo_rec["logo"] = "repo-logos/" + write_logo(e["logo"], DATA / "repo-logos", slug)
+                except (ValueError, urllib.error.URLError) as ex:
+                    problems.append(f"{full}: {ex}")
+
+            for rel in rels:
+                ch = channel_for(e, rel)
+                pdfs = [a for a in rel["assets"] if a["name"].lower().endswith(".pdf")]
+                for a in rel["assets"]:
+                    if not a["name"].lower().endswith(".c4z"):
+                        continue
+                    rule = match_rule(e, a["name"])
+                    if rule is None:
+                        continue
+                    # the same file name can come from several repos; ids are settled after collection
+                    d = drivers.setdefault((full, a["name"]), {
+                        "id": None, "filename": a["name"], "repo": full, "owner": owner,
+                        "categories": e.get("categories", []),
+                        "works_with": rule.get("works_with", []),
+                        "requires": rule.get("requires", e.get("requires", [])),
+                        "versions": [], "_pdfs": pdfs,
+                        "_logo": rule.get("logo"), "_logo_fallback": e.get("logo"),
+                    })
+                    d["versions"].append({
+                        "tag": rel["tag_name"], "title": rel.get("name") or rel["tag_name"],
+                        "channel": ch, "published": rel.get("published_at"),
+                        "notes_html": clean_html(rel.get("body_html") or ""),
+                        "url": a["browser_download_url"], "size": a["size"],
+                        "sha256": (a.get("digest") or "").removeprefix("sha256:") or None,
+                        "downloads": a.get("download_count", 0),
+                        "release_url": rel["html_url"],
+                        # everything else attached to the release (bundle zips, manuals)
+                        "extras": [{"name": x["name"], "url": x["browser_download_url"], "size": x["size"]}
+                                   for x in rel["assets"] if not x["name"].lower().endswith(".c4z")
+                                   and x["name"].lower().rsplit(".", 1)[-1] in ("zip", "pdf", "txt", "md")],
+                    })
+                    if len(d["versions"]) == 1:
+                        jobs.append(d)
+
+            if rels:
+                try:
+                    repo_rec["readme"] = readme_for(full, rels[0]["tag_name"])
+                except urllib.error.HTTPError as ex:
+                    failed(problems, e["_file"], full, f"README fetch failed ({ex.code})")
+            else:
+                problems.append(f"{full}: no releases yet")
+        except Exception as ex:  # one entry failing never stops the run
+            failed(problems, e["_file"], full, f"sync failed ({type(ex).__name__}: {ex})")
             if prev is None:
                 prev = previous_index()
-            collect_catalog(e, prev, repos, drivers, owners, problems, jobs)
-            continue
-        if not e.get("repo"):
-            print(f"· {full} (web)", file=sys.stderr)
-            if prev is None:
-                prev = previous_index()
-            collect_web(e, prev, repos, drivers, owners, problems, jobs)
-            continue
-        print(f"· {full}", file=sys.stderr)
-        meta = api(f"/repos/{full}")
-        if meta is None:
-            problems.append(f"{full}: repository not found")
-            continue
-        rels = [r for r in (api(f"/repos/{full}/releases?per_page=100",
-                                accept="application/vnd.github.html+json") or [])
-                if not r.get("draft")]
-        owner = meta["owner"]["login"]
-        if owner not in owners:
-            u = api(f"/users/{owner}") or {}
-            owners[owner] = {"login": owner, "name": u.get("name"), "avatar": u.get("avatar_url"),
-                             "bio": u.get("bio"), "url": u.get("html_url"), "blog": u.get("blog"),
-                             "type": u.get("type")}
-        lic = meta.get("license") or {}
-        repo_rec = {
-            "repo": full, "owner": owner, "name": meta["name"],
-            "description": meta.get("description"), "url": meta["html_url"],
-            "homepage": meta.get("homepage") or None, "stars": meta.get("stargazers_count", 0),
-            "topics": meta.get("topics", []), "pushed_at": meta.get("pushed_at"),
-            "license": lic.get("spdx_id") if lic.get("spdx_id") not in (None, "NOASSERTION") else None,
-            "license_name": lic.get("name"), "archived": meta.get("archived", False),
-            "categories": e.get("categories", []), "entry": e["_file"], "drivers": [],
-            "releases": len(rels), "readme": None, "group": e.get("group"), "latest_tag": rels[0]["tag_name"] if rels else None,
-            "source": "github", "host": f"github.com/{full}", "issues_url": meta["html_url"] + "/issues",
-            "readme_url": f"{meta['html_url']}/blob/{rels[0]['tag_name']}/README.md" if rels else None,
-        }
-        repos[full] = repo_rec
-        if e.get("logo"):
-            try:
-                slug = full.replace("/", "__")
-                repo_rec["logo"] = "repo-logos/" + write_logo(e["logo"], DATA / "repo-logos", slug)
-            except (ValueError, urllib.error.URLError) as ex:
-                problems.append(f"{full}: {ex}")
+            kept = restore_previous(e, prev, repos, drivers, owners, jobs)
+            print(f"  ! {full}: {ex}; kept {kept} drivers from the published index", file=sys.stderr)
 
-        for rel in rels:
-            ch = channel_for(e, rel)
-            pdfs = [a for a in rel["assets"] if a["name"].lower().endswith(".pdf")]
-            for a in rel["assets"]:
-                if not a["name"].lower().endswith(".c4z"):
-                    continue
-                rule = match_rule(e, a["name"])
-                if rule is None:
-                    continue
-                # the same file name can come from several repos; ids are settled after collection
-                d = drivers.setdefault((full, a["name"]), {
-                    "id": None, "filename": a["name"], "repo": full, "owner": owner,
-                    "categories": e.get("categories", []),
-                    "works_with": rule.get("works_with", []),
-                    "requires": rule.get("requires", e.get("requires", [])),
-                    "versions": [], "_pdfs": pdfs,
-                    "_logo": rule.get("logo"), "_logo_fallback": e.get("logo"),
-                })
-                d["versions"].append({
-                    "tag": rel["tag_name"], "title": rel.get("name") or rel["tag_name"],
-                    "channel": ch, "published": rel.get("published_at"),
-                    "notes_html": clean_html(rel.get("body_html") or ""),
-                    "url": a["browser_download_url"], "size": a["size"],
-                    "sha256": (a.get("digest") or "").removeprefix("sha256:") or None,
-                    "downloads": a.get("download_count", 0),
-                    "release_url": rel["html_url"],
-                    # everything else attached to the release (bundle zips, manuals)
-                    "extras": [{"name": x["name"], "url": x["browser_download_url"], "size": x["size"]}
-                               for x in rel["assets"] if not x["name"].lower().endswith(".c4z")
-                               and x["name"].lower().rsplit(".", 1)[-1] in ("zip", "pdf", "txt", "md")],
-                })
-                if len(d["versions"]) == 1:
-                    jobs.append(d)
-
-        if rels:
-            try:
-                repo_rec["readme"] = readme_for(full, rels[0]["tag_name"])
-            except urllib.error.HTTPError as ex:
-                problems.append(f"{full}: README fetch failed ({ex.code})")
-        else:
-            problems.append(f"{full}: no releases yet")
+    def inspect_safe(d):
+        try:
+            return inspect(d)
+        except Exception as ex:
+            entry = repos.get(d["repo"], {}).get("entry", d["repo"])
+            failed(problems, entry, d["repo"], f"{d['filename']} couldn't be read ({type(ex).__name__}: {ex})")
+            for k in ("_path", "_logo", "_logo_fallback", "_pdfs", "_catalog", "_restored"):
+                d.pop(k, None)
+            for v in d["versions"]:
+                v.pop("_role", None), v.pop("_driver_version", None)
+            if d.get("icon") and not (out_drivers / d["id"] / d["icon"]).is_file():
+                d["icon"] = None
+            d.setdefault("name", d["filename"][:-4])
+            d.setdefault("proxies", [])
+            d["unread"] = d.get("unread") or "failed"
+            return d
 
     def inspect(d):
         latest = d["versions"][0]
@@ -908,8 +1026,13 @@ def sync(only: set[str] | None) -> None:
             shutil.rmtree(out)
         out.mkdir(parents=True)
         path = None
+        restored = d.pop("_restored", False)
+        for k in ("unread", "issues", "invalid"):  # a restored driver is read again
+            d.pop(k, None)
         if d.get("_path"):
             path = Path(d.pop("_path"))
+        elif restored and not latest.get("url"):
+            raise ValueError("no download link for the newest version")
         elif d.pop("_catalog", False):
             try:
                 path = fetch_catalog_file(latest["url"], sha)
@@ -917,8 +1040,9 @@ def sync(only: set[str] | None) -> None:
                 # listed from the catalog alone until the file can be downloaded
                 d["unread"] = "blocked" if isinstance(ex, Blocked) else str(ex)
                 role, fallback_name = latest.get("_role"), d["filename"][:-4].replace("_", " ").replace("-", " ")
-                d.update(name=role if role and role != "Device" else fallback_name.title(),
-                         version=latest.get("_driver_version"), proxies=[])
+                d.setdefault("name", role if role and role != "Device" else fallback_name.title())
+                d.setdefault("version", latest.get("_driver_version"))
+                d.setdefault("proxies", [])
         else:
             path = download(latest["url"], CACHE / "c4z" / d["repo"] / latest["tag"] / d["filename"], sha)
         for v in d["versions"]:
@@ -974,7 +1098,7 @@ def sync(only: set[str] | None) -> None:
     drivers = {d["id"]: d for d in drivers.values()}
 
     with ThreadPoolExecutor(8) as pool:
-        for d in pool.map(inspect, jobs):
+        for d in pool.map(inspect_safe, jobs):
             print(f"  ✓ {d['repo']}  {d['filename']}  v{d.get('version')}", file=sys.stderr)
     unread = [d for d in drivers.values() if d.get("unread")]
     for e in entries:
@@ -1023,6 +1147,7 @@ def sync(only: set[str] | None) -> None:
         "problems": problems,
     }
     (DATA / "index.json").write_text(json.dumps(index, indent=1))
+    (DATA / "failures.json").write_text(json.dumps(FAILURES, indent=1))
     print(f"{len(drivers)} drivers from {len(repos)} repos; {len(problems)} problems", file=sys.stderr)
     for p in problems:
         print(f"  ! {p}", file=sys.stderr)

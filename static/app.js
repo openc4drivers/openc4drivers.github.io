@@ -102,6 +102,13 @@ document.addEventListener("DOMContentLoaded", () => {
     show();
   }
 
+  // a scripted driver doc reports its height from inside its sandbox
+  const docApp = document.querySelector("iframe.doc-app");
+  if (docApp) window.addEventListener("message", (e) => {
+    if (e.source === docApp.contentWindow && e.data && typeof e.data.docHeight === "number")
+      docApp.style.height = Math.min(Math.max(e.data.docHeight, 200), 8000) + "px";
+  });
+
   document.querySelectorAll("[data-copy]").forEach(b => b.addEventListener("click", async () => {
     try { await navigator.clipboard.writeText(b.dataset.copy); b.textContent = "Copied"; }
     catch { b.textContent = "Select it"; }

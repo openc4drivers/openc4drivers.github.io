@@ -3,6 +3,7 @@ catalog: https://c4drivers.denoftechnology.com/api/catalog
 page: https://c4drivers.denoftechnology.com/d/{slug}
 author: Den of Technology
 homepage: https://c4drivers.denoftechnology.com/
+logo: logos/denoftechnology.png  # their "C4" mark, drawn from their site's CSS
 categories: [utility]  # catalog categories not mapped below
 category_map:
   Android: [av, ui]

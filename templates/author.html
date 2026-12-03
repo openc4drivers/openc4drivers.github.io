@@ -4,7 +4,7 @@
 {% block main %}
 <div class="wrap">
   <header class="page-head repo-head">
-    {{ avatar(o.avatar, o.name or o.login) }}
+    {{ avatar(url(o.logo) if o.logo else o.avatar, o.name or o.login) }}
     <div>
       <h1>{{ o.name or o.login }}</h1>
       {% if o.bio %}<p class="lede">{{ o.bio }}</p>{% endif %}
