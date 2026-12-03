@@ -658,6 +658,130 @@ def collect_web(e: dict, prev: dict, repos, drivers, owners, problems, jobs) -> 
             problems.append(f"{key}: README fetch failed ({ex})")
 
 
+# ---------------------------------------------------------------- driver catalogs
+
+class Blocked(Exception):
+    """A download link answered with a web page (a bot check) instead of the file."""
+
+
+blocked_hosts: set[str] = set()
+
+
+def fetch_catalog_file(url: str, sha256: str) -> Path:
+    """A catalog file is fixed by its sha256, so each one is downloaded once and kept."""
+    dest = CACHE / "catalog" / f"{sha256}.c4z"
+    if dest.exists():
+        return dest
+    host = urlparse(url).netloc
+    if host in blocked_hosts:
+        raise Blocked(url)
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        body = r.read(MAX_WEB_FILE + 1)
+    if hashlib.sha256(body).hexdigest() != sha256:
+        if not body.startswith(b"PK"):
+            blocked_hosts.add(host)  # one bot-check page is enough; don't ask for the rest
+            raise Blocked(url)
+        raise ValueError(f"{url}: sha256 differs from the catalog's")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(body)
+    return dest
+
+
+def _markdown(text: str, base: str) -> str:
+    from markdown_it import MarkdownIt
+    html = MarkdownIt("commonmark").enable(["table", "strikethrough"]).render(text or "")
+
+    def resolve(u: str) -> str | None:
+        if u.startswith("#"):
+            return u
+        full = urljoin(base, u)
+        return full if full.startswith(("https://", "http://", "mailto:")) else None
+
+    return clean_html(rewrite_urls(html, resolve, resolve))
+
+
+def collect_catalog(e: dict, repos, drivers, owners, problems, jobs) -> None:
+    """A whole site's driver catalog (JSON) from one entry: each catalog item becomes a project,
+    each of its versions a version, and its .c4z files drivers. New items show up on the next sync."""
+    key = e["_key"]
+    owner = key.split("/")[0]
+    try:
+        req = urllib.request.Request(e["catalog"], headers={"User-Agent": UA, "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            items = json.load(r)
+        if not isinstance(items, list):
+            raise ValueError("the catalog isn't a list")
+    except (urllib.error.URLError, TimeoutError, ValueError) as ex:
+        problems.append(f"{key}: catalog fetch failed ({ex})")
+        return
+    owners.setdefault(owner, {"login": owner, "name": e.get("author"), "avatar": None, "bio": None,
+                              "url": e.get("author_url") or e.get("homepage"), "blog": None, "type": "web"})
+    base = e["catalog"]
+    cmap = e.get("category_map") or {}
+    overrides = e.get("overrides") or {}
+    skip = set(e.get("skip") or [])
+    for item in items:
+        try:
+            slug = str(item["slug"])
+            if not re.match(r"^[a-z0-9][a-z0-9._-]{0,80}$", slug) or slug in skip:
+                continue
+            versions = sorted(item.get("versions") or [], key=lambda v: v.get("published") or "", reverse=True)
+            files = {f["originalName"] for v in versions for f in v.get("files") or []
+                     if str(f.get("originalName", "")).lower().endswith(".c4z") and "/" not in f["originalName"]}
+            if not files:
+                continue  # installers and archives only
+            ikey = f"{owner}/{slug}"
+            page = e["page"].replace("{slug}", slug) if e.get("page") else e.get("homepage")
+            over = overrides.get(slug) or {}
+            cats = over.get("categories") or cmap.get(item.get("category")) or e.get("categories", [])
+            latest_notes = versions[0].get("notes") or "" if versions else ""
+            readme = _markdown(latest_notes, page) if latest_notes.strip() else ""
+            shots = [urljoin(base, s["url"]) for s in item.get("screenshots") or [] if s.get("url")]
+            if shots:
+                readme += "".join(f'<p><img src="{u}" alt="Screenshot"></p>' for u in shots)
+                readme = clean_html(readme)
+            repos[ikey] = {
+                "repo": ikey, "owner": owner, "name": item.get("name") or slug,
+                "description": item.get("summary") or None, "url": page, "homepage": page, "stars": 0,
+                "topics": [], "pushed_at": versions[0].get("published") if versions else None,
+                "license": e.get("license"), "license_name": e.get("license"),
+                "archived": bool(item.get("archived")), "categories": cats, "entry": e["_file"],
+                "drivers": [], "releases": None, "readme": readme or None,
+                "latest_tag": f"v{versions[0]['version']}" if versions else None, "source": "catalog",
+                "host": (urlparse(page).netloc + urlparse(page).path).rstrip("/"),
+                "issues_url": e.get("issues"), "readme_url": page, "source_url": e.get("source"),
+            }
+            for name in sorted(files):
+                vs = []
+                for v in versions:
+                    f = next((x for x in v.get("files") or [] if x.get("originalName") == name), None)
+                    if not f or not re.fullmatch(r"[0-9a-f]{64}", str(f.get("sha256", ""))):
+                        continue
+                    tag = f"v{v['version']}"
+                    vs.append({
+                        "tag": tag, "title": tag, "channel": "stable", "published": v.get("published"),
+                        "notes_html": _markdown(v["notes"], page) if v.get("notes") and v["notes"] != latest_notes else "",
+                        "url": urljoin(base, f["url"]), "size": f.get("size"), "sha256": f["sha256"],
+                        "downloads": None, "release_url": page,
+                        "extras": [{"name": x["originalName"], "url": urljoin(base, x["url"]), "size": x.get("size")}
+                                   for x in v.get("files") or []
+                                   if str(x.get("originalName", "")).lower().endswith((".zip", ".pdf"))],
+                        "_role": f.get("role"), "_driver_version": f.get("driverVersion"),
+                    })
+                if not vs:
+                    continue
+                d = {
+                    "id": None, "filename": name, "repo": ikey, "owner": owner, "categories": cats,
+                    "works_with": [], "requires": [], "versions": vs, "_catalog": True,
+                    "_logo": None, "_logo_fallback": e.get("logo"),
+                }
+                drivers[(ikey, name)] = d
+                jobs.append(d)
+        except (KeyError, TypeError, AttributeError) as ex:
+            problems.append(f"{key}: skipped a catalog item it couldn't read ({ex!r})")
+
+
 def sync(only: set[str] | None) -> None:
     DATA.mkdir(exist_ok=True)
     out_drivers = DATA / "drivers"
@@ -675,6 +799,10 @@ def sync(only: set[str] | None) -> None:
         if e.get("_upload_dir"):
             print(f"· {full} (uploaded)", file=sys.stderr)
             collect_upload(e, repos, drivers, owners, problems, jobs)
+            continue
+        if e.get("catalog"):
+            print(f"· {full} (catalog)", file=sys.stderr)
+            collect_catalog(e, repos, drivers, owners, problems, jobs)
             continue
         if not e.get("repo"):
             print(f"· {full} (web)", file=sys.stderr)
@@ -762,20 +890,33 @@ def sync(only: set[str] | None) -> None:
     def inspect(d):
         latest = d["versions"][0]
         sha = latest["sha256"]
-        if d.get("_path"):
-            path = Path(d.pop("_path"))
-        else:
-            path = download(latest["url"], CACHE / "c4z" / d["repo"] / latest["tag"] / d["filename"], sha)
-        latest["sha256"] = latest["sha256"] or _sha256(path)
         out = out_drivers / d["id"]
         if out.exists():
             shutil.rmtree(out)
         out.mkdir(parents=True)
-        try:
-            d.update(inspect_c4z(path, out))
-        except (ValueError, zipfile.BadZipFile) as ex:
-            d["issues"] = [str(ex)]
-            d["invalid"] = True
+        path = None
+        if d.get("_path"):
+            path = Path(d.pop("_path"))
+        elif d.pop("_catalog", False):
+            try:
+                path = fetch_catalog_file(latest["url"], sha)
+            except (Blocked, ValueError, urllib.error.URLError, TimeoutError) as ex:
+                # listed from the catalog alone until the file can be downloaded
+                d["unread"] = "blocked" if isinstance(ex, Blocked) else str(ex)
+                role, fallback_name = latest.get("_role"), d["filename"][:-4].replace("_", " ").replace("-", " ")
+                d.update(name=role if role and role != "Device" else fallback_name.title(),
+                         version=latest.get("_driver_version"), proxies=[])
+        else:
+            path = download(latest["url"], CACHE / "c4z" / d["repo"] / latest["tag"] / d["filename"], sha)
+        for v in d["versions"]:
+            v.pop("_role", None), v.pop("_driver_version", None)
+        if path is not None:
+            latest["sha256"] = latest["sha256"] or _sha256(path)
+            try:
+                d.update(inspect_c4z(path, out))
+            except (ValueError, zipfile.BadZipFile) as ex:
+                d["issues"] = [str(ex)]
+                d["invalid"] = True
         latest["driver_version"] = d.get("version")
         if latest["tag"] is None:
             # a file at a fixed link has no tag; name the version after driver.xml
@@ -822,6 +963,14 @@ def sync(only: set[str] | None) -> None:
     with ThreadPoolExecutor(8) as pool:
         for d in pool.map(inspect, jobs):
             print(f"  ✓ {d['repo']}  {d['filename']}  v{d.get('version')}", file=sys.stderr)
+    unread = [d for d in drivers.values() if d.get("unread")]
+    for e in entries:
+        if e.get("catalog"):
+            mine = [d for d in unread if d["repo"].split("/")[0] == e["_key"].split("/")[0]]
+            if mine:
+                why = ("its download links answer with a bot check" if all(d["unread"] == "blocked" for d in mine)
+                       else mine[0]["unread"])
+                problems.append(f"{e['_key']}: {len(mine)} drivers listed without reading their files ({why})")
 
     # a file was renamed when a newer file in the same repo carries the same driver name
     # (repos that release each driver separately keep all of them)

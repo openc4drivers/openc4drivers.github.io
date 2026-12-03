@@ -1,0 +1,27 @@
+# Every driver in Den of Technology's Driver Depot, read from its public catalog on each sync.
+catalog: https://c4drivers.denoftechnology.com/api/catalog
+page: https://c4drivers.denoftechnology.com/d/{slug}
+author: Den of Technology
+homepage: https://c4drivers.denoftechnology.com/
+categories: [utility]  # catalog categories not mapped below
+category_map:
+  Android: [av, ui]
+  Apple: [integration]
+  AV: [av]
+  Automower: [integration]
+  Crestron: [integration, av]
+  Games: [av]
+  HDMI Matrix: [av]
+  Light: [lighting]
+  Lights: [lighting]
+  Power: [power]
+  Security: [security]
+  Unifi: [integration]
+  Uncategorised: [utility]
+  Utilities: [utility]
+  Zigbee 3.0: [integration, sensors]
+overrides:
+  hksv-camera: { categories: [cameras, integration] }
+  ring-camera-master: { categories: [cameras, security] }
+  unifi-protect: { categories: [cameras, security] }
+  thermostat-two-way-sync: { categories: [climate] }

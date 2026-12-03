@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import hashlib
 import json
 import os
 import re
@@ -46,6 +47,8 @@ WEB_KEYS = {"name", "author", "author_url", "homepage", "description", "readme",
 WEB_RULE_KEYS = {"url", "file", "works_with", "requires", "logo"}
 # entries for drivers uploaded to the registry: registry/<author>/<name>/entry.yml beside the files
 UPLOAD_KEYS = WEB_KEYS
+CATALOG_KEYS = {"catalog", "page", "author", "author_url", "homepage", "description", "issues", "source",
+                "license", "logo", "categories", "category_map", "overrides", "skip"}
 UPLOAD_RULE_KEYS = {"file", "works_with", "requires", "logo"}
 UPLOAD_FILES = {"entry.yml", "README.md"}
 MAX_UPLOAD = 25 * 1024 * 1024
@@ -284,6 +287,10 @@ def validate_web_entry(rel: str, data: dict, report: Report) -> None:
 
 def validate_entry(path: Path, data: dict, report: Report) -> None:
     rel = path.relative_to(ROOT / "registry").with_suffix("").as_posix()
+    if "catalog" in data:
+        validate_catalog_entry(data, report)
+        validate_common(data, report)
+        return
     if "repo" not in data:
         validate_web_entry(rel, data, report)
         validate_common(data, report)
@@ -297,6 +304,63 @@ def validate_entry(path: Path, data: dict, report: Report) -> None:
         if set(rule) - RULE_KEYS or not GLOB_RE.match(str(rule.get("asset", ""))):
             report.add(FAIL, f"Bad driver rule: {rule}")
     validate_common(data, report)
+
+
+def validate_catalog_entry(data: dict, report: Report) -> None:
+    extra = set(data) - CATALOG_KEYS
+    if extra:
+        report.add(FAIL, f"Unknown keys: {', '.join(sorted(extra))}.")
+    for k in ("catalog", "homepage"):
+        if not URL_RE.match(str(data.get(k, ""))):
+            report.add(FAIL, f"`{k}:` must be an https link.")
+    if data.get("page") and not (URL_RE.match(str(data["page"])) and "{slug}" in data["page"]):
+        report.add(FAIL, "`page:` must be an https link with `{slug}` where the catalog item's slug goes.")
+    cats = [c for v in (data.get("category_map") or {}).values() for c in v]
+    cats += [c for o in (data.get("overrides") or {}).values() for c in (o or {}).get("categories", [])]
+    bad = sorted({c for c in cats if c not in CATEGORIES.values()})
+    if bad:
+        report.add(FAIL, f"Unknown categories in `category_map`/`overrides`: {', '.join(bad)}.")
+
+
+def check_catalog(key: str, entry: dict, report: Report) -> None:
+    try:
+        req = urllib.request.Request(entry["catalog"], headers={"User-Agent": sync.UA, "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            items = json.load(r)
+        assert isinstance(items, list)
+    except (urllib.error.URLError, TimeoutError, ValueError, AssertionError) as ex:
+        report.add(FAIL, f"The catalog didn't load as a JSON list ({ex}).")
+        return
+    repos, drivers, problems = {}, {}, []
+    sync.collect_catalog(dict(entry, _key=key, _file=f"registry/{key}.yml"), repos, drivers, {}, problems, [])
+    for p in problems:
+        report.add(WARN, p)
+    if not drivers:
+        report.add(FAIL, "The catalog lists no .c4z files.")
+        return
+    report.add(PASS, f"The catalog lists {len(drivers)} drivers in {len(repos)} projects.")
+    owner = key.split("/")[0]
+    unmapped = sorted({i.get("category") for i in items if i.get("category") and f"{owner}/{i.get('slug')}" in repos}
+                      - set(entry.get("category_map") or {}))
+    if unmapped:
+        report.add(WARN, f"Catalog categories without a mapping (they get `categories:`): {', '.join(unmapped)}.")
+    d = next(iter(drivers.values()))
+    v = d["versions"][0]
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            with urllib.request.urlopen(urllib.request.Request(v["url"], headers={"User-Agent": sync.UA}), timeout=120) as r:
+                body = r.read(MAX_C4Z + 1)
+        except (urllib.error.URLError, TimeoutError) as ex:
+            report.add(WARN, f"`{d['filename']}` didn't download ({ex}). Drivers are listed from the catalog until it does.")
+            return
+        if hashlib.sha256(body).hexdigest() != v["sha256"]:
+            report.add(WARN, f"`{d['filename']}` didn't download as the file the catalog describes (a bot check?). "
+                             "Drivers are listed from the catalog until it does.")
+            return
+        report.add(PASS, f"[{d['filename']}]({v['url']}) downloads and matches the catalog's sha256.")
+        path = Path(tmp) / d["filename"]
+        path.write_bytes(body)
+        check_file(path, d["filename"], d["repo"], published_ids(), report)
 
 
 def validate_common(data: dict, report: Report) -> None:
@@ -472,7 +536,9 @@ def cmd_check(a) -> Report:
             continue
         data = yaml.safe_load(p.read_text()) or {}
         validate_entry(p, data, report)
-        if report.ok and "repo" in data:
+        if report.ok and "catalog" in data:
+            check_catalog(p.relative_to(ROOT / "registry").with_suffix("").as_posix(), data, report)
+        elif report.ok and "repo" in data:
             check_repo(data["repo"], data, report)
         elif report.ok:
             check_web(p.relative_to(ROOT / "registry").with_suffix("").as_posix(), data, report)

@@ -17,6 +17,8 @@ A static, browsable index of open-source Control4 drivers published on GitHub or
     - url: https://gitlab.com/jane/c4-drivers/-/raw/main/dist/my_light.c4z
       # file: my_light.c4z   when the link doesn't end in the file name
   ```
+- Drivers uploaded to the registry live in `registry/<author>/<name>/` (`entry.yml`, the `.c4z` files, an optional `README.md`); each commit of a file is a version.
+- A site with its own driver catalog gets one entry with `catalog:`, a JSON list of items (`slug`, `name`, `category`, `screenshots`, and `versions` with `notes` and `files` carrying `originalName`, `sha256` and `url`). Every item becomes a project on each sync, so new drivers and versions show up without a new entry. See `registry/denoftechnology/catalog.yml`. A file is read once it downloads and matches the catalog's sha256; until then the driver is listed from the catalog alone.
 - `tools/sync.py` reads the releases of every listed repo, inspects each `.c4z` (driver.xml, icon, bundled docs, encryption), renders the README at the release tag, and writes `data/index.json`.
 - `tools/build_site.py` turns that into a static site in `public/`, plus the JSON API under `public/api/v1/`.
 

@@ -84,6 +84,8 @@
         <iframe class="doc-pdf" src="{{ url('drivers/' ~ d.id ~ '/' ~ doc.pdf) }}" title="{{ name }} documentation"></iframe>
         {% elif doc.text %}
         <div class="prose driver-doc plain">{{ doc.text }}</div>
+        {% elif d.unread %}
+        <p class="empty-panel">The registry couldn't download this driver file yet, so its bundled docs and details aren't shown. They appear once it can.</p>
         {% elif not doc.files %}
         <p class="empty-panel">This driver doesn't bundle any documentation. Check the README.</p>
         {% endif %}
@@ -174,7 +176,7 @@
           {% if repo.source == 'github' %}<dt>Stars</dt><dd>{{ repo.stars }}</dd>
           <dt>Releases</dt><dd>{{ repo.releases }}</dd>{% endif %}
         </dl>
-        <p class="side-actions">{% if repo.issues_url %}<a href="{{ repo.issues_url }}">Issues</a> {% endif %}<a href="{{ repo.source_url or repo.url }}">View source</a></p>
+        <p class="side-actions">{% if repo.issues_url %}<a href="{{ repo.issues_url }}">Issues</a> {% endif %}{% if repo.source_url or repo.source == 'github' %}<a href="{{ repo.source_url or repo.url }}">View source</a>{% endif %}</p>
       </div>
 
       {% if siblings %}
