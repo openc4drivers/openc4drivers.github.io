@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "_macros.html" import avatar, star_button %}
+{% block title %}{{ t.name }} – Tools – {% endblock %}
+{% block description %}{{ t.description or t.name }}{% endblock %}
+{% block main %}
+<div class="wrap">
+  <nav class="crumbs" aria-label="Breadcrumb"><a href="{{ url('tools/') }}">Tools</a> / <span>{{ t.group }}</span></nav>
+  <header class="page-head repo-head">
+    {{ avatar(t.avatar, t.owner) }}
+    <div>
+      <h1>{{ t.name }}</h1>
+      {% if t.description %}<p class="lede">{{ t.description }}</p>{% endif %}
+      <p class="repo-facts"><a href="{{ t.url }}">github.com/{{ t.repo }}</a>{% if t.homepage %} <a href="{{ t.homepage }}">{{ t.homepage.split('//')[-1].rstrip('/') }}</a>{% endif %}{% if t.license %} <span>{{ t.license }}</span>{% endif %}{% if t.language %} <span>{{ t.language }}</span>{% endif %}{% if t.latest_tag %} <a href="{{ t.release_url }}">latest {{ t.latest_tag }}</a>{% endif %}{% if t.archived %} <span>Archived</span>{% endif %}</p>
+      <p class="repo-star">{{ star_button(t) }}</p>
+    </div>
+  </header>
+  {% if readme_html %}
+  <h2 class="section-title">README</h2>
+  <div class="prose readme boxed">{{ readme_html }}</div>
+  {% else %}
+  <p class="empty-panel">The README couldn't be read at the last sync. <a href="{{ t.readme_url }}">Read it on GitHub</a>.</p>
+  {% endif %}
+  {% if related %}
+  <h2 class="section-title">More for {{ t.group|lower }}</h2>
+  <ul class="links tool-related">{% for x in related %}<li><a href="{{ url('tools/' ~ x.repo ~ '/') }}">{{ x.name }}</a> <span class="hint">{{ x.description or '' }}</span></li>{% endfor %}</ul>
+  {% endif %}
+</div>
+{% endblock %}

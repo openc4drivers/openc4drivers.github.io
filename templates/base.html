@@ -21,6 +21,7 @@
       <a href="{{ url('browse/') }}"{% if page_path.startswith(('browse/','categories/','types/')) %} aria-current="page"{% endif %}>Browse</a>
       <a href="{{ url('repos/') }}"{% if page_path.startswith('repos/') %} aria-current="page"{% endif %}>Repositories</a>
       <a href="{{ url('authors/') }}"{% if page_path.startswith('authors/') %} aria-current="page"{% endif %}>Authors</a>
+      <a href="{{ url('tools/') }}"{% if page_path.startswith('tools/') %} aria-current="page"{% endif %}>Tools</a>
       <a class="nav-add" href="{{ url('add/') }}">Add a driver</a>
     </nav>
   </div>

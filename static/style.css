@@ -372,3 +372,16 @@ a.type:hover { color: var(--accent); }
 .star-btn .star-icon { width: 14px; height: 14px; fill: currentColor; }
 .star-btn .n { padding: 1px 8px; border-radius: 5px; background: var(--line); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .repo-star { margin: 0; }
+
+/* tools */
+.tool-group .section-title { margin-top: 28px; }
+.tool-list { margin-bottom: 8px; }
+@media (min-width: 860px) {
+  .tool-list { grid-template-columns: 1fr 1fr; }
+  .tool-list li:nth-child(2) { border-top: 0; }
+  .tool-list li:nth-child(even) { border-left: 1px solid var(--line); }
+}
+.tool-owner { color: var(--ink-3); font-size: 0.86rem; margin-left: 6px; }
+.tool-add { margin: 28px 0 56px; }
+.tool-related { margin-bottom: 56px; }
+.tool-related .hint { margin-left: 6px; }
