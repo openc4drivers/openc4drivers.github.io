@@ -61,7 +61,7 @@ h1, h2, h3 { font-variation-settings: "wdth" 118; line-height: 1.15; letter-spac
 
 /* hero */
 .hero { padding: 56px 0 28px; }
-.hero h1 { font-size: clamp(2.1rem, 5vw, 3.4rem); font-weight: 780; font-variation-settings: "wdth" 125; margin: 0 0 14px; max-width: 16ch; letter-spacing: -0.02em; }
+.hero h1 { font-size: clamp(1.5rem, 4.6vw, 3.4rem); font-weight: 780; font-variation-settings: "wdth" 125; margin: 0 0 14px; letter-spacing: -0.02em; }
 .lede { color: var(--ink-2); font-size: 1.08rem; max-width: 62ch; margin: 0; }
 .page-head { padding: 36px 0 18px; }
 .page-head h1 { font-size: clamp(1.7rem, 3.4vw, 2.3rem); margin: 0 0 8px; font-weight: 750; }
