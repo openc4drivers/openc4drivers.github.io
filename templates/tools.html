@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% from "_macros.html" import avatar, star %}
 {% block title %}Tools – {% endblock %}
-{% block description %}Open-source software for Control4 that isn't a driver: programming, firmware, driver development and integrations.{% endblock %}
+{% block description %}Open-source software for Control4 that isn't a driver: programming, driver development and integrations.{% endblock %}
 {% block main %}
 <div class="wrap">
-  <header class="page-head"><h1>Tools</h1><p class="lede">Open-source software for Control4 that isn't a driver: for programming systems, replacing controller firmware, building drivers and connecting other software.</p></header>
+  <header class="page-head"><h1>Tools</h1><p class="lede">Open-source software for Control4 that isn't a driver: for programming systems, building drivers and connecting other software.</p></header>
   {% for name, tools in groups %}
   <section class="tool-group" aria-labelledby="g{{ loop.index }}">
     <h2 class="section-title" id="g{{ loop.index }}">{{ name }}</h2>
