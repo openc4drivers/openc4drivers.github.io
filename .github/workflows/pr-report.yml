@@ -1,0 +1,27 @@
+name: Report entry check
+on:
+  workflow_run:
+    workflows: [Check entries]
+    types: [completed]
+permissions: {}
+jobs:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions: { pull-requests: write, actions: read }
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: entry-check
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      # the pull request comes from the commit that was checked, never from the artifact
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          n=$(gh pr list --repo "$REPO" --state open --search "$SHA" --json number,headRefOid \
+                -q "map(select(.headRefOid == \"$SHA\")) | .[0].number")
+          [[ "$n" =~ ^[0-9]+$ ]] || { echo "no open pull request for $SHA"; exit 0; }
+          gh pr comment "$n" --repo "$REPO" --body-file report.md --edit-last --create-if-none

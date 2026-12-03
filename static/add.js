@@ -4,7 +4,9 @@ document.addEventListener("DOMContentLoaded", () => {
   if (!form) return;
   const issues = form.dataset.issues;
   const $ = (n) => form.elements[n];
-  const btn = document.getElementById("open-issue");
+  const btn = document.getElementById("open-pr");
+  const issueLink = document.getElementById("open-issue");
+  const newFile = `https://github.com/${form.dataset.repo}/new/main`;
   const hint = document.getElementById("form-hint");
   const found = document.getElementById("found");
   const yamlOut = document.getElementById("yaml-out");
@@ -76,12 +78,14 @@ document.addEventListener("DOMContentLoaded", () => {
     if (logo) p.set("logo_url", logo);
 
     const ready = !missing.length;
-    btn.href = `${issues}?${p}`;
+    const text = yaml.join("\n") + "\n";
+    btn.href = `${newFile}?filename=${encodeURIComponent(path)}&value=${encodeURIComponent(text)}`;
+    issueLink.href = `${issues}?${p}`;
     btn.setAttribute("aria-disabled", String(!ready));
     btn.classList.toggle("disabled", !ready);
     hint.textContent = ready ? defaultHint : `Still needed: ${missing.join(", ")}.`;
     yamlPath.textContent = path;
-    yamlOut.textContent = yaml.join("\n") + "\n";
+    yamlOut.textContent = text;
   }
 
   // look up the newest release with .c4z files so the author can pick which ones to list

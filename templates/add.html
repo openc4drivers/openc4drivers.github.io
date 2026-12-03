@@ -40,14 +40,15 @@
     <label class="field"><span>Logo <em>optional</em></span><input name="logo" type="url" placeholder="https:// link to a PNG, JPEG or WebP, for drivers without an icon"></label>
 
     <div class="submit-row">
-      <a class="btn-primary" id="open-issue" href="{{ issues }}?template=add-driver.yml" aria-disabled="true">Open the issue on GitHub</a>
-      <p class="hint" id="form-hint">Fill in the form and GitHub opens with everything filled in. Submit it there, and a check replies within a few minutes.</p>
+      <a class="btn-primary" id="open-pr" href="https://github.com/{{ registry_repo }}/new/main" aria-disabled="true">Open a pull request on GitHub</a>
+      <p class="hint" id="form-hint">GitHub opens with your entry file written. Click <strong>Commit changes</strong>, then <strong>Create pull request</strong>. A check runs on it and a maintainer merges it.</p>
     </div>
     <details class="yaml-preview">
-      <summary>Or add the entry file in a pull request</summary>
-      <p class="hint">Save this as <code id="yaml-path">registry/owner/repo.yml</code>.</p>
+      <summary>See the entry file</summary>
+      <p class="hint"><code id="yaml-path">registry/owner/repo.yml</code></p>
       <pre><code id="yaml-out"></code></pre>
     </details>
+    <p class="hint alt-route">Rather not fork? <a id="open-issue" href="{{ issues }}?template=add-driver.yml">Open an issue instead</a> and a pull request is made for you.</p>
   </form>
 
   <div class="prose">
@@ -59,9 +60,9 @@
     <p>Hosted somewhere else, like GitLab, Bitbucket or your own site? Any https link that serves a <code>.c4z</code> works. Use a link that always points at the newest file.</p>
     <h2>How to submit</h2>
     <ol>
-      <li>Open an <a href="{{ issues }}?template=add-driver.yml">Add a driver</a> issue and fill in your repository, or <a href="{{ issues }}?template=add-web-driver.yml">Add a driver hosted elsewhere</a> with your download links.</li>
-      <li>A check downloads your drivers and replies on the issue.</li>
-      <li>If it passes, a pull request adds your entry, and a maintainer merges it.</li>
+      <li>Fill in the form above. It opens a pull request on GitHub with your entry file, <code>registry/&lt;owner&gt;/&lt;name&gt;.yml</code>, already written.</li>
+      <li>A check downloads your drivers and reports on the pull request.</li>
+      <li>A maintainer merges it.</li>
       <li>From then on, new versions show up here within half an hour.</li>
     </ol>
     <h2>Publishing new versions</h2>
