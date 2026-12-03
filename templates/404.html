@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Not found – {% endblock %}
+{% block main %}
+<div class="wrap narrow">
+  <header class="page-head"><h1>Page not found</h1>
+  <p class="lede">Nothing lives at this address. <a href="{{ url() }}">Browse all drivers</a> or search from there.</p></header>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+// the registry used to live under /registry/; send old links to the same page at the root
+if (/^\/registry(\/|$)/.test(location.pathname)) location.replace((location.pathname.slice(9) || "/") + location.search + location.hash);
+</script>
+{% endblock %}

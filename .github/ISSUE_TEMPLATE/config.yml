@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
   - name: Browse the registry
-    url: https://openc4drivers.github.io/registry/
+    url: https://openc4drivers.github.io/
     about: Search every listed driver.

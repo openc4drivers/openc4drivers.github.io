@@ -46,7 +46,7 @@ WEB_KEYS = {"name", "author", "author_url", "homepage", "description", "readme",
 WEB_RULE_KEYS = {"url", "file", "works_with", "requires", "logo"}
 URL_RE = re.compile(r"^https://[^\s\"'<>]{1,400}$")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,60}$")
-PUBLISHED_INDEX = os.environ.get("REGISTRY_INDEX_URL", "https://openc4drivers.github.io/registry/api/v1/index.json")
+PUBLISHED_INDEX = os.environ.get("REGISTRY_INDEX_URL", "https://openc4drivers.github.io/api/v1/index.json")
 MAX_C4Z = 50 * 1024 * 1024
 
 PASS, WARN, FAIL = "✅", "⚠️", "❌"

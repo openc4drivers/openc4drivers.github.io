@@ -15,7 +15,7 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
 ROOT = Path(__file__).resolve().parent.parent
-REGISTRY_REPO = "openc4drivers/registry"
+REGISTRY_REPO = "openc4drivers/openc4drivers.github.io"
 DATA = ROOT / "data"
 OUT = ROOT / "public"
 
@@ -92,7 +92,7 @@ class Site:
         self.env = Environment(loader=FileSystemLoader(ROOT / "templates"),
                                autoescape=select_autoescape(), trim_blocks=True, lstrip_blocks=True)
         self.env.filters.update(size=human_size, date=date, cat_name=cat_name)
-        self.env.globals.update(wire=lambda c: WIRE.get(c, "#6E7781"), cat_name=cat_name,
+        self.env.globals.update(wire=lambda c: WIRE.get(c, "#6E7781"), cat_name=cat_name, registry_repo=REGISTRY_REPO,
                                 issues=f"https://github.com/{REGISTRY_REPO}/issues/new")
 
     def render(self, path: str, template: str, **ctx):
@@ -276,7 +276,8 @@ def main():
                       or (label == "Contact sensor" and p.startswith("contactsingle_"))})
         site.render(f"types/{slug}/", "facet.html", kind="type", key=slug, title=label, rows=rs, raw=raw)
     site.render("browse/", "browse.html", cats=cat_list, types=proxy_list, owners=owners, by_owner=by_owner)
-    site.render("add/", "add.html", stats=stats, all_cats=list(WIRE), registry_repo=REGISTRY_REPO)
+    site.render("add/", "add.html", stats=stats, all_cats=list(WIRE))
+    site.render("404.html", "404.html")
 
     api = OUT / "api" / "v1"
     (api / "drivers").mkdir(parents=True)

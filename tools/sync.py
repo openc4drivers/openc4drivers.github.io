@@ -34,7 +34,7 @@ CACHE = ROOT / "cache"
 DATA = ROOT / "data"
 API = "https://api.github.com"
 PUBLISHED_INDEX = os.environ.get("REGISTRY_INDEX_URL",
-                                 "https://openc4drivers.github.io/registry/api/v1/index.json")
+                                 "https://openc4drivers.github.io/api/v1/index.json")
 UA = "openc4drivers-registry"
 
 MAX_MEMBERS = 4000
