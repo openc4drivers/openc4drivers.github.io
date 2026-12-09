@@ -2,10 +2,16 @@ name: Check entries
 on:
   pull_request:
     paths: ['registry/**', 'logos/**']
+  # pull requests the Issues and sync workflows open don't start workflows, so they start this by hand
+  workflow_dispatch:
+    inputs:
+      pr: { description: 'Pull request number', required: true }
 permissions: { contents: read }
 jobs:
   check:
     runs-on: ubuntu-latest
+    # fork pull requests get a read-only token whatever this says; pr-report.yml comments for them
+    permissions: { contents: read, pull-requests: write, issues: write }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -13,14 +19,38 @@ jobs:
         with: { python-version: '3.12', cache: pip }
       - run: pip install -r requirements.txt && sudo apt-get install -y -qq lua5.1
       - name: Check changed entries
+        id: check
         env: { GH_TOKEN: '${{ github.token }}', BASE: '${{ github.event.pull_request.base.sha }}' }
         run: |
-          git diff --name-only "$BASE" HEAD -- registry/ > changed.txt
+          base="${BASE:-$(git merge-base origin/main HEAD)}"
+          git diff --name-only "$base" HEAD -- registry/ > changed.txt
           cat changed.txt
           python tools/intake.py check $(cat changed.txt) --report report.md
+      # run the real sync on these entries and show everything it read
+      - name: Preview what the site will list
+        if: always() && steps.check.outcome != 'skipped'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          keys=$(python -c "import sys; sys.path.insert(0, 'tools'); from preview import keys_for; print(' '.join(keys_for(open('changed.txt').read().split())))")
+          [ -n "$keys" ] || exit 0
+          python tools/sync.py $keys
+          python tools/preview.py $(cat changed.txt) --run "$RUN" >> report.md
+          python tools/build_site.py --local
       - if: always()
         run: cat report.md >> "$GITHUB_STEP_SUMMARY"
-      # fork pull requests get a read-only token; pr-report.yml posts this as a comment
+      - if: always() && hashFiles('public/index.html') != ''
+        uses: actions/upload-artifact@v4
+        with: { name: site-preview, path: public, retention-days: 14 }
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: entry-check, path: report.md, retention-days: 3 }
+      - name: Comment on the pull request
+        if: always() && github.event_name == 'workflow_dispatch'
+        env: { GH_TOKEN: '${{ github.token }}', N: '${{ inputs.pr }}' }
+        run: |
+          [[ "$N" =~ ^[0-9]+$ ]] || exit 1
+          gh pr comment "$N" --repo "$GITHUB_REPOSITORY" --body-file report.md --edit-last --create-if-none
+          gh pr edit "$N" --repo "$GITHUB_REPOSITORY" --add-assignee The1TrueJoe

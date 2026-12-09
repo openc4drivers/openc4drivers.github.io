@@ -4,6 +4,14 @@ on:
 permissions: {}
 concurrency: { group: 'issue-${{ github.event.issue.number }}', cancel-in-progress: true }
 jobs:
+  # every new issue goes to the maintainer, who then gets notified
+  assign:
+    if: github.event.action == 'opened'
+    runs-on: ubuntu-latest
+    permissions: { issues: write }
+    steps:
+      - env: { GH_TOKEN: '${{ github.token }}', N: '${{ github.event.issue.number }}' }
+        run: gh issue edit "$N" --repo "$GITHUB_REPOSITORY" --add-assignee The1TrueJoe
   # "Add a driver" form: check the repository, reply, and open a pull request with the entry
   add-check:
     if: contains(github.event.issue.labels.*.name, 'add-driver') && github.event.issue.state == 'open'
@@ -29,7 +37,7 @@ jobs:
     needs: add-check
     if: needs.add-check.outputs.ok == 'true'
     runs-on: ubuntu-latest
-    permissions: { contents: write, pull-requests: write, issues: write }
+    permissions: { contents: write, pull-requests: write, issues: write, actions: write }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -44,9 +52,14 @@ jobs:
           branch: add/issue-${{ github.event.issue.number }}
           commit-message: "Add ${{ steps.write.outputs.file }}"
           title: "Add ${{ steps.write.outputs.file }}"
-          body: "Closes #${{ github.event.issue.number }}. The check passed; see the issue for the report."
+          body: "Closes #${{ github.event.issue.number }}. The check below shows everything the site will list from it."
           add-paths: registry/
+          assignees: The1TrueJoe
+      # a pull request opened with the workflow token doesn't start workflows, so start the check by hand
+      - if: steps.pr.outputs.pull-request-number
+        env: { GH_TOKEN: '${{ github.token }}', PR: '${{ steps.pr.outputs.pull-request-number }}' }
+        run: gh workflow run pr-check.yml --repo "$GITHUB_REPOSITORY" --ref "add/issue-${{ github.event.issue.number }}" -f pr="$PR"
       - if: steps.pr.outputs.pull-request-url
         env: { GH_TOKEN: '${{ github.token }}', N: '${{ github.event.issue.number }}', URL: '${{ steps.pr.outputs.pull-request-url }}' }
-        run: gh issue comment "$N" --repo "$GITHUB_REPOSITORY" --body "Opened $URL. A maintainer merges it, and the driver shows up on the site after the next sync."
+        run: gh issue comment "$N" --repo "$GITHUB_REPOSITORY" --body "Opened $URL. It shows a preview of everything the site will list; a maintainer merges it, and the driver shows up after the next sync."
 
