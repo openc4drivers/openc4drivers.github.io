@@ -30,20 +30,14 @@ jobs:
       - name: Preview what the site will list
         if: always() && steps.check.outcome != 'skipped'
         continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           keys=$(python -c "import sys; sys.path.insert(0, 'tools'); from preview import keys_for; print(' '.join(keys_for(open('changed.txt').read().split())))")
           [ -n "$keys" ] || exit 0
           python tools/sync.py $keys
-          python tools/preview.py $(cat changed.txt) --run "$RUN" >> report.md
-          python tools/build_site.py --local
+          python tools/preview.py $(cat changed.txt) >> report.md
       - if: always()
         run: cat report.md >> "$GITHUB_STEP_SUMMARY"
-      - if: always() && hashFiles('public/index.html') != ''
-        uses: actions/upload-artifact@v4
-        with: { name: site-preview, path: public, retention-days: 14 }
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: entry-check, path: report.md, retention-days: 3 }
