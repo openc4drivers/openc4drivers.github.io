@@ -666,12 +666,14 @@ def collect_web(e: dict, prev: dict, repos, drivers, owners, problems, jobs) -> 
         except (ValueError, urllib.error.URLError) as ex:
             problems.append(f"{key}: {ex}")
     old = {d["filename"]: d["versions"] for d in prev.get("drivers", []) if d.get("repo") == key}
-    for rule in e.get("drivers") or []:
+    rules, missing = e.get("drivers") or [], 0
+    for rule in rules:
         try:
             name = web_filename(rule)
             f = fetch_web_file(rule["url"])
         except (ValueError, urllib.error.URLError, TimeoutError) as ex:
             failed(problems, e["_file"], key, str(ex))
+            missing += isinstance(ex, urllib.error.HTTPError) and ex.code in (404, 410)
             continue
         history = [dict(v) for v in old.get(name, [])]
         if history and history[0].get("sha256") == f["sha256"]:
@@ -693,6 +695,8 @@ def collect_web(e: dict, prev: dict, repos, drivers, owners, problems, jobs) -> 
         }
         drivers[(key, name)] = d
         jobs.append(d)
+    if rules and missing == len(rules):
+        GONE.add(e["_file"])
     if e.get("readme"):
         try:
             repo_rec["readme"] = readme_from_url(e["readme"])
@@ -855,6 +859,9 @@ def failed(problems: list, entry_file: str, label: str, msg: str) -> None:
     FAILURES.setdefault(entry_file, []).append(msg)
 
 
+GONE: set[str] = set()  # entries whose repository or every download link no longer exists
+
+
 def restore_previous(e: dict, prev: dict, repos, drivers, owners, jobs) -> int:
     """An entry that failed keeps what the last published index listed for it."""
     gone = {k for k, r in repos.items() if r.get("entry") == e["_file"]}
@@ -946,7 +953,7 @@ def sync(only: set[str] | None) -> None:
 
     for e in entries:
         full = e.get("repo") or e["_key"]
-        if only and full not in only:
+        if only and full not in only and e["_key"] not in only:
             continue
         try:
             if e.get("_upload_dir"):
@@ -969,6 +976,7 @@ def sync(only: set[str] | None) -> None:
             meta = api(f"/repos/{full}")
             if meta is None:
                 failed(problems, e["_file"], full, "repository not found")
+                GONE.add(e["_file"])
                 continue
             rels = [r for r in (api(f"/repos/{full}/releases?per_page=100",
                                     accept="application/vnd.github.html+json") or [])
@@ -1191,11 +1199,13 @@ def sync(only: set[str] | None) -> None:
         "owners": owners,
         "repos": repos,
         "drivers": sorted(drivers.values(), key=lambda d: (d.get("name") or d["id"]).lower()),
-        "tools": collect_tools(prev if prev is not None else previous_index(), problems),
+        "tools": (collect_tools(prev if prev is not None else previous_index(), problems) if not only
+                  else (prev if prev is not None else previous_index()).get("tools", [])),
         "problems": problems,
     }
     (DATA / "index.json").write_text(json.dumps(index, indent=1))
     (DATA / "failures.json").write_text(json.dumps(FAILURES, indent=1))
+    (DATA / "gone.json").write_text(json.dumps(sorted(GONE & set(FAILURES))))
     print(f"{len(drivers)} drivers from {len(repos)} repos; {len(problems)} problems", file=sys.stderr)
     for p in problems:
         print(f"  ! {p}", file=sys.stderr)

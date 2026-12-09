@@ -10,7 +10,8 @@ concurrency: { group: site, cancel-in-progress: false }
 jobs:
   build:
     runs-on: ubuntu-latest
-    permissions: { contents: read, issues: write }  # issues: report entries that fail to sync
+    # issues: report entries that fail to sync; contents, pull-requests, actions: open and check a PR removing a gone entry
+    permissions: { contents: write, issues: write, pull-requests: write, actions: write }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }  # uploaded drivers take their versions from git history

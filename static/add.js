@@ -1,4 +1,4 @@
-// Add page: builds a prefilled GitHub issue (and the matching entry file) from the form.
+// Add page: builds a prefilled GitHub submission issue (and the matching entry file) from the form.
 document.addEventListener("DOMContentLoaded", () => {
   const form = document.getElementById("entry-form");
   if (!form) return;
@@ -95,7 +95,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const text = yaml.join("\n") + "\n";
     btn.href = `${newFile}?filename=${encodeURIComponent(path)}&value=${encodeURIComponent(text)}`;
     issueLink.href = `${issues}?${p}`;
-    for (const b of [btn, dlEntry, openUpload]) {
+    for (const b of [issueLink, dlEntry, openUpload]) {
       b.setAttribute("aria-disabled", String(!ready));
       b.classList.toggle("disabled", !ready);
     }
@@ -150,7 +150,7 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   form.addEventListener("change", update);
   form.addEventListener("submit", (e) => e.preventDefault());
-  for (const b of [btn, dlEntry, openUpload])
+  for (const b of [issueLink, dlEntry, openUpload])
     b.addEventListener("click", (e) => { if (b.getAttribute("aria-disabled") === "true") e.preventDefault(); });
   update();
 });

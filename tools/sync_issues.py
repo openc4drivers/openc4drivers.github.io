@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Open an issue for each registry entry whose sync failed twice in a row, and close it
-once a sync works again. With --run-failed, report that the whole sync run failed."""
+once a sync works again. When the entry's repository or every download link is gone, also open a
+pull request that removes the entry. With --run-failed, report that the whole sync run failed."""
 from __future__ import annotations
 
 import argparse
@@ -20,6 +21,7 @@ LABEL = "sync-failure"
 STREAK = ROOT / "cache" / "failure-streak.json"
 RUN_TITLE = "Sync run failed"
 TRIES = 2  # a one-off network blip doesn't open an issue
+MAINTAINER = os.environ.get("MAINTAINER", "The1TrueJoe")  # assigned so they get notified
 
 
 def gh(method: str, path: str, body: dict | None = None):
@@ -55,7 +57,38 @@ def title_for(entry: str) -> str:
     return f"Sync failed: {entry}"
 
 
-def report(failures: dict[str, list[str]]) -> None:
+def removal_pr(entry: str, issue: int) -> str | None:
+    """Open (or find) a pull request deleting a gone entry; returns its URL."""
+    branch = "remove/" + entry.removeprefix("registry/").removesuffix(".yml").replace("/", "--")
+    owner = REPO.split("/")[0]
+    found = gh("GET", f"/pulls?state=open&head={owner}:{branch}")
+    if found:
+        return found[0]["html_url"]
+    main = gh("GET", "/git/ref/heads/main")["object"]["sha"]
+    try:
+        gh("POST", "/git/refs", {"ref": f"refs/heads/{branch}", "sha": main})
+    except urllib.error.HTTPError as e:
+        if e.code != 422:  # 422: the branch is left over from before
+            raise
+    try:  # only repo and web entries can be gone; uploads live here
+        f = gh("GET", f"/contents/{entry}?ref={branch}")
+        gh("DELETE", f"/contents/{entry}", {"message": f"Remove {entry}: it no longer exists", "sha": f["sha"], "branch": branch})
+    except urllib.error.HTTPError as e:
+        if e.code != 404:  # 404: deleted on the branch already
+            raise
+    pr = gh("POST", "/pulls", {"title": f"Remove {entry}", "head": branch, "base": "main", "body":
+            f"The sync found that this entry's repository or download links no longer exist (#{issue}), "
+            f"so its drivers are already off the site. Merging this removes the entry.\n\nCloses #{issue}."})
+    gh("POST", f"/issues/{pr['number']}/assignees", {"assignees": [MAINTAINER]})
+    try:  # pull requests opened with the workflow token don't start workflows; start the check by hand
+        gh("POST", "/actions/workflows/pr-check.yml/dispatches", {"ref": branch, "inputs": {"pr": str(pr["number"])}})
+    except urllib.error.HTTPError as e:
+        print(f"couldn't start the check on #{pr['number']}: {e}")
+    print(f"opened #{pr['number']}: Remove {entry}")
+    return pr["html_url"]
+
+
+def report(failures: dict[str, list[str]], gone: set[str]) -> None:
     streak = json.loads(STREAK.read_text()) if STREAK.exists() else {}
     streak = {k: streak.get(k, 0) + 1 for k in failures}
     STREAK.parent.mkdir(parents=True, exist_ok=True)
@@ -64,15 +97,23 @@ def report(failures: dict[str, list[str]]) -> None:
     ran = f"\n\nRun: {RUN}" if RUN else ""
     for entry, msgs in failures.items():
         t = title_for(entry)
-        if t in issues or streak[entry] < TRIES:
+        if streak[entry] < TRIES:
             continue
-        ensure_label()
-        body = (f"The scheduled sync couldn't refresh [`{entry}`](../blob/main/{entry}) in {streak[entry]} runs in a row. "
-                "The site keeps listing what it had from the last good sync.\n\n"
-                + "\n".join(f"- {m}" for m in msgs) + ran
-                + "\n\nThis issue closes itself when a sync works again.")
-        i = gh("POST", "/issues", {"title": t, "body": body, "labels": [LABEL]})
-        print(f"opened #{i['number']}: {t}")
+        if t in issues:
+            i = issues[t]
+        else:
+            ensure_label()
+            kept = ("Its repository or download links no longer exist, so its drivers are off the site."
+                    if entry in gone else "The site keeps listing what it had from the last good sync.")
+            body = (f"The scheduled sync couldn't refresh [`{entry}`](../blob/main/{entry}) in {streak[entry]} runs in a row. "
+                    f"{kept}\n\n" + "\n".join(f"- {m}" for m in msgs) + ran
+                    + "\n\nThis issue closes itself when a sync works again.")
+            i = gh("POST", "/issues", {"title": t, "body": body, "labels": [LABEL], "assignees": [MAINTAINER]})
+            print(f"opened #{i['number']}: {t}")
+        if entry in gone and "removal-pr" not in [x["name"] for x in i.get("labels", [])]:
+            url = removal_pr(entry, i["number"])
+            gh("POST", f"/issues/{i['number']}/comments", {"body": f"{url} removes this entry."})
+            gh("POST", f"/issues/{i['number']}/labels", {"labels": ["removal-pr"]})
     for t, i in issues.items():
         entry = t.removeprefix("Sync failed: ")
         if t == RUN_TITLE or (t.startswith("Sync failed: ") and entry not in failures):
@@ -87,7 +128,7 @@ def run_failed() -> None:
         gh("POST", f"/issues/{issues[RUN_TITLE]['number']}/comments", {"body": f"Failed again: {RUN}"})
         return
     ensure_label()
-    gh("POST", "/issues", {"title": RUN_TITLE, "labels": [LABEL], "body":
+    gh("POST", "/issues", {"title": RUN_TITLE, "labels": [LABEL], "assignees": [MAINTAINER], "body":
         f"The scheduled sync stopped before publishing, so the site wasn't updated.\n\nRun: {RUN}\n\n"
         "This issue closes itself when a sync works again."})
 
@@ -101,8 +142,8 @@ def main() -> None:
     if a.run_failed:
         run_failed()
     else:
-        f = ROOT / "data" / "failures.json"
-        report(json.loads(f.read_text()) if f.exists() else {})
+        f, g = ROOT / "data" / "failures.json", ROOT / "data" / "gone.json"
+        report(json.loads(f.read_text()) if f.exists() else {}, set(json.loads(g.read_text())) if g.exists() else set())
 
 
 if __name__ == "__main__":

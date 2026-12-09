@@ -47,14 +47,14 @@
     <label class="field"><span>Logo <em>optional</em></span><input name="logo" type="url" placeholder="https:// link to a PNG, JPEG or WebP, for drivers without an icon"></label>
 
     <div class="submit-row mode" data-mode="github web">
-      <a class="btn-primary" id="open-pr" href="https://github.com/{{ registry_repo }}/new/main" aria-disabled="true">Open a pull request on GitHub</a>
-      <p class="hint form-hint">GitHub opens with your entry file written. Click <strong>Commit changes</strong>, then <strong>Create pull request</strong>. A check runs on it and a maintainer merges it.</p>
+      <a class="btn-primary" id="open-issue" href="{{ issues }}?template=add-driver.yml" aria-disabled="true">Submit on GitHub</a>
+      <p class="hint form-hint">GitHub opens a submission with your answers filled in. Click <strong>Create</strong>. A pull request with your entry is opened for you, with a preview of everything the site will list, and a maintainer merges it. No fork needed.</p>
     </div>
     <div class="submit-row mode" data-mode="upload" hidden>
       <ol class="upload-steps">
         <li><a class="btn-primary" id="dl-entry" href="#" download="entry.yml" aria-disabled="true">Download entry.yml</a></li>
         <li><a class="btn-secondary" id="open-upload" href="https://github.com/{{ registry_repo }}/upload/main/registry" aria-disabled="true">Open GitHub's upload page</a>
-          <span class="hint">Drag in <code>entry.yml</code>, your <code>.c4z</code> files and a <code>README.md</code> if you have one. Then click <strong>Commit changes</strong> and <strong>Create pull request</strong>.</span></li>
+          <span class="hint">GitHub first asks you to fork the registry: click <strong>Fork this repository</strong>. Then drag in <code>entry.yml</code>, your <code>.c4z</code> files and a <code>README.md</code> if you have one, click <strong>Commit changes</strong> and <strong>Create pull request</strong>.</span></li>
       </ol>
       <p class="hint form-hint">A check runs on the pull request and a maintainer merges it. To publish a new version later, upload the new file with the same name to the same folder; each upload is kept as a version. Files can be up to 25 MB.</p>
     </div>
@@ -63,7 +63,7 @@
       <p class="hint"><code id="yaml-path">registry/owner/repo.yml</code></p>
       <pre><code id="yaml-out"></code></pre>
     </details>
-    <p class="hint alt-route mode" data-mode="github web">Rather not fork? <a id="open-issue" href="{{ issues }}?template=add-driver.yml">Open an issue instead</a> and a pull request is made for you.</p>
+    <p class="hint alt-route mode" data-mode="github web">Prefer to open the pull request yourself? <a id="open-pr" href="https://github.com/{{ registry_repo }}/new/main">Write the entry file on GitHub</a>; GitHub asks you to fork the registry first.</p>
   </form>
 
   <div class="prose">
@@ -75,8 +75,8 @@
     <p>Hosted somewhere else, like GitLab, Bitbucket or your own site? Any https link that serves a <code>.c4z</code> works. Use a link that always points at the newest file. Or upload the <code>.c4z</code> files to the registry itself.</p>
     <h2>How to submit</h2>
     <ol>
-      <li>Fill in the form above. It opens a pull request on GitHub with your entry file, <code>registry/&lt;owner&gt;/&lt;name&gt;.yml</code>, already written. If you upload your <code>.c4z</code> files instead, they go in <code>registry/&lt;author&gt;/&lt;name&gt;/</code> with an <code>entry.yml</code>.</li>
-      <li>A check downloads your drivers and reports on the pull request.</li>
+      <li>Fill in the form above and submit it on GitHub. A pull request with your entry file, <code>registry/&lt;owner&gt;/&lt;name&gt;.yml</code>, is opened for you. If you upload your <code>.c4z</code> files instead, they go in <code>registry/&lt;author&gt;/&lt;name&gt;/</code> with an <code>entry.yml</code>, through a fork.</li>
+      <li>A check downloads your drivers and comments on the pull request with everything the site will list: each driver's name, version, device type, icon, docs and version history.</li>
       <li>A maintainer merges it.</li>
       <li>From then on, new versions show up here within half an hour.</li>
     </ol>

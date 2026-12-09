@@ -8,7 +8,7 @@ jobs:
   comment:
     if: github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
-    permissions: { pull-requests: write, actions: read }
+    permissions: { pull-requests: write, issues: write, actions: read }
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -25,3 +25,4 @@ jobs:
                 -q "map(select(.headRefOid == \"$SHA\")) | .[0].number")
           [[ "$n" =~ ^[0-9]+$ ]] || { echo "no open pull request for $SHA"; exit 0; }
           gh pr comment "$n" --repo "$REPO" --body-file report.md --edit-last --create-if-none
+          gh pr edit "$n" --repo "$REPO" --add-assignee The1TrueJoe  # the maintainer gets notified
