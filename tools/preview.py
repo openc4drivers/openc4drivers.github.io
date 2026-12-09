@@ -134,12 +134,10 @@ def repo_section(r: dict, drivers: list[dict], problems: list[str]) -> list[str]
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("files", nargs="*", help="changed files under registry/")
-    ap.add_argument("--run", help="link to the workflow run, for the site preview")
     a = ap.parse_args()
     ix = json.loads((ROOT / "data" / "index.json").read_text())
     keys = keys_for(a.files)
     out = ["", "### Preview: what the site will list", ""]
-    shown = 0
     for k in keys:
         entry_files = [r for r in ix["repos"].values() if r.get("entry", "").startswith(f"registry/{k}")]
         if not entry_files and not (ROOT / "registry" / f"{k}.yml").exists() and not (ROOT / "registry" / k).is_dir():
@@ -152,9 +150,6 @@ def main() -> None:
             ds = [d for d in ix["drivers"] if d["repo"] == r["repo"]]
             probs = [p.split(": ", 1)[-1] for p in ix.get("problems", []) if p.startswith(r["repo"] + ":")]
             out += repo_section(r, ds, probs) + [""]
-            shown += len(ds)
-    if a.run and shown:
-        out.append(f"Download `site-preview` from [the check run]({a.run}#artifacts) and open `index.html` to browse these pages as they'll look.")
     md = "\n".join(out) + "\n"
     if len(md) > MAX:
         md = md[:MAX] + "\n\n…cut short; the full preview is in the run's summary.\n"
