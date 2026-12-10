@@ -4,9 +4,7 @@ document.addEventListener("DOMContentLoaded", () => {
   if (!form) return;
   const issues = form.dataset.issues;
   const $ = (n) => form.elements[n];
-  const btn = document.getElementById("open-pr");
   const issueLink = document.getElementById("open-issue");
-  const newFile = `https://github.com/${form.dataset.repo}/new/main`;
   const hints = [...form.querySelectorAll(".form-hint")];
   const dlEntry = document.getElementById("dl-entry");
   const openUpload = document.getElementById("open-upload");
@@ -93,7 +91,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const ready = !missing.length;
     const text = yaml.join("\n") + "\n";
-    btn.href = `${newFile}?filename=${encodeURIComponent(path)}&value=${encodeURIComponent(text)}`;
     issueLink.href = `${issues}?${p}`;
     for (const b of [issueLink, dlEntry, openUpload]) {
       b.setAttribute("aria-disabled", String(!ready));
