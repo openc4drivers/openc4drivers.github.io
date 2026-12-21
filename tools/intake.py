@@ -287,6 +287,10 @@ def validate_web_entry(rel: str, data: dict, report: Report) -> None:
 
 def validate_entry(path: Path, data: dict, report: Report) -> None:
     rel = path.relative_to(ROOT / "registry").with_suffix("").as_posix()
+    if "account" in data:
+        validate_account_entry(rel, data, report)
+        validate_common(data, report)
+        return
     if "catalog" in data:
         validate_catalog_entry(data, report)
         validate_common(data, report)
@@ -304,6 +308,36 @@ def validate_entry(path: Path, data: dict, report: Report) -> None:
         if set(rule) - RULE_KEYS or not GLOB_RE.match(str(rule.get("asset", ""))):
             report.add(FAIL, f"Bad driver rule: {rule}")
     validate_common(data, report)
+
+
+def validate_account_entry(rel: str, data: dict, report: Report) -> None:
+    owner = rel.split("/")[0]
+    if rel != f"{owner}/_account" or data.get("account") != owner:
+        report.add(FAIL, f"An account entry is `registry/<account>/_account.yml` with `account: <account>` "
+                         f"(here: `account: {owner}`).")
+    extra = set(data) - sync.ACCOUNT_KEYS
+    if extra:
+        report.add(FAIL, f"Unknown keys: {', '.join(sorted(extra))}.")
+    if not isinstance(data.get("skip") or [], list):
+        report.add(FAIL, "`skip:` is a list of repository names.")
+
+
+def check_account(entry: dict, report: Report) -> None:
+    """List what the sync would pick up from the account, without downloading every driver
+    (the preview step runs the real sync)."""
+    listed = {e["repo"].lower() for e in sync.load_registry() if e.get("repo")}
+    try:
+        found = sync.discover(dict(entry, _file="", _key=f"{entry['account']}/_account"), listed)
+    except ValueError as ex:
+        report.add(FAIL, str(ex))
+        return
+    own = sorted(r for r in listed if r.startswith(entry["account"].lower() + "/"))
+    report.add(PASS, f"`{entry['account']}`: {len(own)} repos already have their own entry.")
+    if found:
+        report.add(PASS, f"{len(found)} more repos with `.c4z` releases will be listed automatically: "
+                         + ", ".join(f"`{f['repo'].split('/', 1)[1]}`" for f in found) + ".")
+    else:
+        report.add(WARN, "No other repos with `.c4z` releases yet; new ones will show up on their own.")
 
 
 def validate_catalog_entry(data: dict, report: Report) -> None:
@@ -539,7 +573,9 @@ def cmd_check(a) -> Report:
             continue
         data = yaml.safe_load(p.read_text()) or {}
         validate_entry(p, data, report)
-        if report.ok and "catalog" in data:
+        if report.ok and "account" in data:
+            check_account(data, report)
+        elif report.ok and "catalog" in data:
             check_catalog(p.relative_to(ROOT / "registry").with_suffix("").as_posix(), data, report)
         elif report.ok and "repo" in data:
             check_repo(data["repo"], data, report)
