@@ -60,9 +60,27 @@ def _token() -> str | None:
 TOKEN = _token()
 
 
+_memo: dict[tuple[str, str], str | None] = {}
+_memo_lock = threading.Lock()
+
+
 def api(path: str, accept: str = "application/vnd.github+json", raw: bool = False):
-    """GET with an ETag cache so unchanged resources cost no rate limit."""
+    """GET with an ETag cache so unchanged resources cost no rate limit; each URL is fetched
+    once per run (account discovery and the repo's own sync read the same releases)."""
     url = path if path.startswith("http") else API + path
+    with _memo_lock:
+        hit = (accept, url) in _memo
+        body = _memo.get((accept, url))
+    if not hit:
+        body = _api_get(url, accept)
+        with _memo_lock:
+            _memo[(accept, url)] = body
+    if body is None:
+        return None
+    return body if raw else json.loads(body)
+
+
+def _api_get(url: str, accept: str) -> str | None:
     key = hashlib.sha1(f"{accept} {url}".encode()).hexdigest()
     cfile = CACHE / "api" / f"{key}.json"
     cached = json.loads(cfile.read_text()) if cfile.exists() else None
@@ -85,7 +103,7 @@ def api(path: str, accept: str = "application/vnd.github+json", raw: bool = Fals
             return None
         else:
             raise
-    return body if raw else json.loads(body)
+    return body
 
 
 def download(url: str, dest: Path, digest: str | None) -> Path:
@@ -597,6 +615,104 @@ def load_registry() -> list[dict]:
     return entries
 
 
+RELEASES_ACCEPT = "application/vnd.github.html+json"
+ACCOUNT_KEYS = {"account", "categories", "skip", "forks", "logo", "group", "requires"}
+
+
+def releases_of(full: str) -> list[dict]:
+    return [r for r in (api(f"/repos/{full}/releases?per_page=100", accept=RELEASES_ACCEPT) or [])
+            if not r.get("draft")]
+
+
+def discover(acct: dict, listed: set[str]) -> list[dict]:
+    """registry/<owner>/_account.yml: every public repo of the account whose GitHub releases
+    carry a .c4z becomes an entry, so new driver repos show up without a new file. A repo with
+    its own registry/<owner>/<repo>.yml keeps that entry (categories, rules); `skip:` leaves
+    repos out, and forks are left out unless `forks: true`."""
+    owner = acct["account"]
+    skip = {s.lower() for s in acct.get("skip") or []}
+    if api(f"/users/{owner}") is None:
+        GONE.add(acct["_file"])
+        raise ValueError(f"account {owner} not found")
+    repos, page = [], 1
+    while True:
+        batch = api(f"/users/{owner}/repos?type=owner&sort=full_name&per_page=100&page={page}") or []
+        repos += batch
+        if len(batch) < 100:
+            break
+        page += 1
+    out = []
+    for m in repos:
+        full = m["full_name"]
+        if (full.lower() in listed or m["name"].lower() in skip or m.get("private")
+                or (m.get("fork") and not acct.get("forks"))):
+            continue
+        rels = releases_of(full)
+        if not any(a["name"].lower().endswith(".c4z") for r in rels for a in r["assets"]):
+            continue  # not a driver repo (or no driver released yet)
+        out.append({"repo": full, "categories": acct.get("categories") or guess_categories(m), "logo": acct.get("logo"),
+                    "group": acct.get("group"), "requires": acct.get("requires", []),
+                    "_file": acct["_file"], "_key": full, "_account": acct["_key"]})
+    return out
+
+
+DISCOVER_FILE = "discover.yml"
+# a guess for repos found by account or topic that have no entry of their own: the first
+# category whose words appear in the repo's name, description or topics
+CATEGORY_WORDS = [
+    ("home-assistant", r"home[- ]?assistant|\bhass\b"),
+    ("cameras", r"camera|doorbell|nvr|\bcam\b|protect"),
+    ("security", r"alarm|security|\block|garage|panel"),
+    ("climate", r"thermostat|hvac|climate|\bfan\b|heat|daikin|ecobee|venstar|nuheat"),
+    ("shades", r"shade|blind|curtain"),
+    ("lighting", r"light|dimmer|\bled\b|wled|lamp|hue\b"),
+    ("av", r"\btv\b|televis|audio|video|\bavr\b|receiver|amp\b|speaker|projector|xbox|apple ?tv|roku|denon|sonos|music|radio|siriusxm|media"),
+    ("sensors", r"sensor|motion|temperature|humidity|air ?quality|airgradient"),
+    ("power", r"\bups\b|\bpdu\b|power|energy|solar|battery|generator|charger|enphase"),
+    ("ui", r"navigator|touchscreen|\bui\b|wallpaper"),
+    ("io", r"\brelay|contact|\bgpio|serial"),
+    ("integration", r"mqtt|webhook|\bapi\b|bridge|http|rest\b"),
+    ("utility", r"syslog|\blog\b|logger|monitor|timer|scheduler|utility|tool"),
+]
+
+
+def guess_categories(meta: dict) -> list[str]:
+    text = " ".join([meta.get("name") or "", meta.get("description") or "", " ".join(meta.get("topics") or [])])
+    text = re.sub(r"[-_]", " ", text.lower())
+    return [next((c for c, rx in CATEGORY_WORDS if re.search(rx, text)), "utility")]
+
+
+def discover_topics(cfg: dict, listed: set[str], skip_owners: set[str]) -> list[dict]:
+    """discover.yml: every public repo with one of these GitHub topics and a .c4z attached to a
+    release is listed, so authors only have to tag their repo. Repos with an entry (or under a
+    followed account) keep it; `skip:` leaves repos or whole owners out."""
+    skip = {s.lower() for s in cfg.get("skip") or []}
+    tools = ROOT / "tools.yml"
+    tool_repos = {t["repo"].lower() for g in (yaml.safe_load(tools.read_text()) if tools.exists() else []) or []
+                  for t in g.get("tools") or []}
+    found, seen = [], set()
+    for topic in cfg.get("topics") or []:
+        page = 1
+        while page <= 10:  # the search API stops at 1000 results
+            res = api(f"/search/repositories?q=topic:{topic}+fork:false+archived:false&sort=updated&per_page=100&page={page}")
+            items = (res or {}).get("items") or []
+            for m in items:
+                full, owner = m["full_name"], m["owner"]["login"].lower()
+                if (full.lower() in seen or full.lower() in listed or full.lower() in tool_repos
+                        or full.lower() in skip or owner in skip or owner in skip_owners or m.get("private")):
+                    continue
+                seen.add(full.lower())
+                rels = releases_of(full)
+                if not any(a["name"].lower().endswith(".c4z") for r in rels for a in r["assets"]):
+                    continue  # tagged, but no driver released: not listed
+                found.append({"repo": full, "categories": guess_categories(m), "_file": DISCOVER_FILE,
+                              "_key": full, "_account": "discover"})
+            if len(items) < 100:
+                break
+            page += 1
+    return found
+
+
 def match_rule(entry: dict, asset: str) -> dict | None:
     rules = entry.get("drivers") or [{"asset": "*.c4z"}]
     for r in rules:
@@ -863,8 +979,12 @@ GONE: set[str] = set()  # entries whose repository or every download link no lon
 
 
 def restore_previous(e: dict, prev: dict, repos, drivers, owners, jobs) -> int:
-    """An entry that failed keeps what the last published index listed for it."""
-    gone = {k for k, r in repos.items() if r.get("entry") == e["_file"]}
+    """An entry that failed keeps what the last published index listed for it. A repo found
+    through an account shares the account's entry file, so it is matched by its own key."""
+    def mine(k: str, r: dict) -> bool:
+        return k == e["repo"] if e.get("_account") else r.get("entry") == e["_file"]
+
+    gone = {k for k, r in repos.items() if mine(k, r)}
     for k in gone:
         del repos[k]
     for k in [k for k, d in drivers.items() if d["repo"] in gone]:
@@ -872,7 +992,7 @@ def restore_previous(e: dict, prev: dict, repos, drivers, owners, jobs) -> int:
     jobs[:] = [d for d in jobs if d["repo"] not in gone]
     kept = 0
     for k, r in (prev.get("repos") or {}).items():
-        if r.get("entry") != e["_file"]:
+        if not mine(k, r):
             continue
         r = dict(r, drivers=[])
         rp = DATA / r["readme"] if r.get("readme") else None
@@ -883,7 +1003,7 @@ def restore_previous(e: dict, prev: dict, repos, drivers, owners, jobs) -> int:
         if r["owner"] not in owners and r["owner"] in (prev.get("owners") or {}):
             owners[r["owner"]] = prev["owners"][r["owner"]]
     for d in prev.get("drivers", []):
-        if d.get("repo") in repos and repos[d["repo"]].get("entry") == e["_file"]:
+        if d.get("repo") in repos and mine(d["repo"], repos[d["repo"]]):
             d = {**d, "id": None, "_restored": True, "_logo": None, "_logo_fallback": None,
                  "_catalog": repos[d["repo"]].get("source") == "catalog"}
             for x in ("same_filename", "retired"):
@@ -951,9 +1071,47 @@ def sync(only: set[str] | None) -> None:
     jobs = []
     prev = None
 
+    listed = {e["repo"].lower() for e in entries if e.get("repo")}
+    expanded = []
     for e in entries:
+        if not e.get("account"):
+            expanded.append(e)
+            continue
+        if only and e["_key"] not in only:
+            continue
+        print(f"· {e['account']} (account)", file=sys.stderr)
+        try:
+            found = discover(e, listed)
+            expanded += found
+            listed |= {f["repo"].lower() for f in found}
+            print(f"  {len(found)} driver repos not listed on their own", file=sys.stderr)
+        except Exception as ex:  # keep everything the account listed last time
+            failed(problems, e["_file"], e["account"], f"account discovery failed ({type(ex).__name__}: {ex})")
+            if prev is None:
+                prev = previous_index()
+            kept = restore_previous(e, prev, repos, drivers, owners, jobs)
+            print(f"  ! {e['account']}: {ex}; kept {kept} drivers from the published index", file=sys.stderr)
+
+    dpath = ROOT / DISCOVER_FILE
+    if dpath.exists() and (not only or "discover" in only):
+        print("· topics (discover.yml)", file=sys.stderr)
+        try:
+            cfg = yaml.safe_load(dpath.read_text()) or {}
+            followed = {e["account"].lower() for e in entries if e.get("account")}
+            found = discover_topics(cfg, listed, followed)
+            expanded += found
+            listed |= {f["repo"].lower() for f in found}
+            print(f"  {len(found)} tagged driver repos without an entry", file=sys.stderr)
+        except Exception as ex:  # keep what the topics listed last time
+            failed(problems, DISCOVER_FILE, "discover.yml", f"topic search failed ({type(ex).__name__}: {ex})")
+            if prev is None:
+                prev = previous_index()
+            kept = restore_previous({"_file": DISCOVER_FILE}, prev, repos, drivers, owners, jobs)
+            print(f"  ! topics: {ex}; kept {kept} drivers from the published index", file=sys.stderr)
+
+    for e in expanded:
         full = e.get("repo") or e["_key"]
-        if only and full not in only and e["_key"] not in only:
+        if only and full not in only and e["_key"] not in only and e.get("_account") not in only:
             continue
         try:
             if e.get("_upload_dir"):
@@ -976,11 +1134,10 @@ def sync(only: set[str] | None) -> None:
             meta = api(f"/repos/{full}")
             if meta is None:
                 failed(problems, e["_file"], full, "repository not found")
-                GONE.add(e["_file"])
+                if not e.get("_account"):  # a repo leaving an account doesn't remove the account
+                    GONE.add(e["_file"])
                 continue
-            rels = [r for r in (api(f"/repos/{full}/releases?per_page=100",
-                                    accept="application/vnd.github.html+json") or [])
-                    if not r.get("draft")]
+            rels = releases_of(full)
             owner = meta["owner"]["login"]
             if owner not in owners:
                 u = api(f"/users/{owner}") or {}
