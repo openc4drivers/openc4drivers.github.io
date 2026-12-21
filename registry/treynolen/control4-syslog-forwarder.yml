@@ -1,0 +1,4 @@
+repo: treynolen/control4-syslog-forwarder
+categories: [utility]
+drivers:
+  - asset: syslog_forwarder.c4z
