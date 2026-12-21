@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['registry/**', 'logos/**', 'tools/**', 'templates/**', 'static/**', 'requirements.txt', '.github/workflows/site.yml']
+    paths: ['registry/**', 'discover.yml', 'tools.yml', 'logos/**', 'tools/**', 'templates/**', 'static/**', 'requirements.txt', '.github/workflows/site.yml']
 permissions: { contents: read }
 concurrency: { group: site, cancel-in-progress: false }
 jobs:

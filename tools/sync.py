@@ -650,10 +650,67 @@ def discover(acct: dict, listed: set[str]) -> list[dict]:
         rels = releases_of(full)
         if not any(a["name"].lower().endswith(".c4z") for r in rels for a in r["assets"]):
             continue  # not a driver repo (or no driver released yet)
-        out.append({"repo": full, "categories": acct.get("categories", []), "logo": acct.get("logo"),
+        out.append({"repo": full, "categories": acct.get("categories") or guess_categories(m), "logo": acct.get("logo"),
                     "group": acct.get("group"), "requires": acct.get("requires", []),
                     "_file": acct["_file"], "_key": full, "_account": acct["_key"]})
     return out
+
+
+DISCOVER_FILE = "discover.yml"
+# a guess for repos found by account or topic that have no entry of their own: the first
+# category whose words appear in the repo's name, description or topics
+CATEGORY_WORDS = [
+    ("home-assistant", r"home[- ]?assistant|\bhass\b"),
+    ("cameras", r"camera|doorbell|nvr|\bcam\b|protect"),
+    ("security", r"alarm|security|\block|garage|panel"),
+    ("climate", r"thermostat|hvac|climate|\bfan\b|heat|daikin|ecobee|venstar|nuheat"),
+    ("shades", r"shade|blind|curtain"),
+    ("lighting", r"light|dimmer|\bled\b|wled|lamp|hue\b"),
+    ("av", r"\btv\b|televis|audio|video|\bavr\b|receiver|amp\b|speaker|projector|xbox|apple ?tv|roku|denon|sonos|music|radio|siriusxm|media"),
+    ("sensors", r"sensor|motion|temperature|humidity|air ?quality|airgradient"),
+    ("power", r"\bups\b|\bpdu\b|power|energy|solar|battery|generator|charger|enphase"),
+    ("ui", r"navigator|touchscreen|\bui\b|wallpaper"),
+    ("io", r"\brelay|contact|\bgpio|serial"),
+    ("integration", r"mqtt|webhook|\bapi\b|bridge|http|rest\b"),
+    ("utility", r"syslog|\blog\b|logger|monitor|timer|scheduler|utility|tool"),
+]
+
+
+def guess_categories(meta: dict) -> list[str]:
+    text = " ".join([meta.get("name") or "", meta.get("description") or "", " ".join(meta.get("topics") or [])])
+    text = re.sub(r"[-_]", " ", text.lower())
+    return [next((c for c, rx in CATEGORY_WORDS if re.search(rx, text)), "utility")]
+
+
+def discover_topics(cfg: dict, listed: set[str], skip_owners: set[str]) -> list[dict]:
+    """discover.yml: every public repo with one of these GitHub topics and a .c4z attached to a
+    release is listed, so authors only have to tag their repo. Repos with an entry (or under a
+    followed account) keep it; `skip:` leaves repos or whole owners out."""
+    skip = {s.lower() for s in cfg.get("skip") or []}
+    tools = ROOT / "tools.yml"
+    tool_repos = {t["repo"].lower() for g in (yaml.safe_load(tools.read_text()) if tools.exists() else []) or []
+                  for t in g.get("tools") or []}
+    found, seen = [], set()
+    for topic in cfg.get("topics") or []:
+        page = 1
+        while page <= 10:  # the search API stops at 1000 results
+            res = api(f"/search/repositories?q=topic:{topic}+fork:false+archived:false&sort=updated&per_page=100&page={page}")
+            items = (res or {}).get("items") or []
+            for m in items:
+                full, owner = m["full_name"], m["owner"]["login"].lower()
+                if (full.lower() in seen or full.lower() in listed or full.lower() in tool_repos
+                        or full.lower() in skip or owner in skip or owner in skip_owners or m.get("private")):
+                    continue
+                seen.add(full.lower())
+                rels = releases_of(full)
+                if not any(a["name"].lower().endswith(".c4z") for r in rels for a in r["assets"]):
+                    continue  # tagged, but no driver released: not listed
+                found.append({"repo": full, "categories": guess_categories(m), "_file": DISCOVER_FILE,
+                              "_key": full, "_account": "discover"})
+            if len(items) < 100:
+                break
+            page += 1
+    return found
 
 
 def match_rule(entry: dict, asset: str) -> dict | None:
@@ -1034,6 +1091,23 @@ def sync(only: set[str] | None) -> None:
                 prev = previous_index()
             kept = restore_previous(e, prev, repos, drivers, owners, jobs)
             print(f"  ! {e['account']}: {ex}; kept {kept} drivers from the published index", file=sys.stderr)
+
+    dpath = ROOT / DISCOVER_FILE
+    if dpath.exists() and (not only or "discover" in only):
+        print("· topics (discover.yml)", file=sys.stderr)
+        try:
+            cfg = yaml.safe_load(dpath.read_text()) or {}
+            followed = {e["account"].lower() for e in entries if e.get("account")}
+            found = discover_topics(cfg, listed, followed)
+            expanded += found
+            listed |= {f["repo"].lower() for f in found}
+            print(f"  {len(found)} tagged driver repos without an entry", file=sys.stderr)
+        except Exception as ex:  # keep what the topics listed last time
+            failed(problems, DISCOVER_FILE, "discover.yml", f"topic search failed ({type(ex).__name__}: {ex})")
+            if prev is None:
+                prev = previous_index()
+            kept = restore_previous({"_file": DISCOVER_FILE}, prev, repos, drivers, owners, jobs)
+            print(f"  ! topics: {ex}; kept {kept} drivers from the published index", file=sys.stderr)
 
     for e in expanded:
         full = e.get("repo") or e["_key"]

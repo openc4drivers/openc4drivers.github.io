@@ -25,6 +25,7 @@ A static, browsable index of open-source Control4 drivers published on GitHub or
   skip: [some-repo]       # optional, never list these
   # forks: true           # forks are left out unless this is set
   ```
+- `discover.yml` lists GitHub topics (`control4`, `control4-driver`, `driverworks`). Every public repo with one of them and a `.c4z` attached to a release is listed on each sync, so authors only have to tag their repo; tagged repos with no driver release aren't. Repos with an entry, or under a followed account, keep it. `skip:` leaves out a repo or a whole owner. Repos found this way or through an account get a category guessed from their name, description and topics until they have an entry.
 - Drivers uploaded to the registry live in `registry/<author>/<name>/` (`entry.yml`, the `.c4z` files, an optional `README.md`); each commit of a file is a version.
 - A site with its own driver catalog gets one entry with `catalog:`, a JSON list of items (`slug`, `name`, `category`, `screenshots`, and `versions` with `notes` and `files` carrying `originalName`, `sha256` and `url`). Every item becomes a project on each sync, so new drivers and versions show up without a new entry. See `registry/denoftechnology/catalog.yml`. A file is read once it downloads and matches the catalog's sha256; until then the driver is listed from the catalog alone.
 - `tools.yml` lists the Tools page: open-source Control4 software that isn't a driver (programming, driver development, integrations), in groups. Each sync reads the repo's details and README.

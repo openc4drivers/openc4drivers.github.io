@@ -1,0 +1,6 @@
+# Repos with any of these GitHub topics are listed on each sync when one of their releases
+# has a .c4z attached; tagged repos without a driver release are left out. A repo with its own
+# registry entry, or under a followed account (registry/<account>/_account.yml), keeps that.
+topics: [control4, control4-driver, driverworks]
+# owner/repo or a whole owner to leave out
+skip: []
